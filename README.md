@@ -22,7 +22,8 @@ of items, and it calls the function once for each of them. Its threads are those
 ## Requirements
 
 You need a C compiler and a C library that have the threads of C11 in `<threads.h>`, such as `gcc`
-or `clang` with glibc 2.28 or later. These libraries come first:
+or `clang` with glibc 2.34 or later. Ubuntu 22.04 and Debian 12 have it, and every later
+version of them. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
@@ -34,7 +35,7 @@ that uses libparallel doesn't need it:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.4.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.4.0) or later | gives the smaller one of the two numbers that limit the workers; liballocator is built with it too |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.5.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.5.0) or later | gives the smaller one of the two numbers that limit the workers; liballocator is built with it too |
 
 ## Installation
 
