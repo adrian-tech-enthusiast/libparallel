@@ -135,7 +135,7 @@ struct parallel_report {
  * Run a job once for each item, and wait until all workers have come to their end.
  *
  * When the system gives fewer threads than there may be, that is no failure: the workers that
- * there are do all the items.
+ * there are do all the items, and the log has a warning with their number.
  *
  * After a failure, each item below the one of the report is done, and went well. This is so for
  * every number of workers, for three reasons: the items start in their order, no further one

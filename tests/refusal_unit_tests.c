@@ -68,7 +68,7 @@ static int check_refusal(const char *subject, const struct parallel_request *req
  *   The number of tests that failed.
  */
 static int test_wrong_requests(void) {
-  static const char wrong_limit[] = "ERROR parallel: parallel_run() needs a limit of 1 to 1,024 workers.\n";
+  static const char wrong_limit[] = "ERROR parallel: parallel_run() needs a limit of 1 to 1024 workers.\n";
   static const char no_job[] = "ERROR parallel: parallel_run() needs a request with a job.\n";
   int job_count = 0;
   struct parallel_request request = {.job = count_job, .context = &job_count, .item_count = 5, .worker_limit = 0};

@@ -5,6 +5,7 @@
 
 #include <stdatomic.h>
 #include <stdio.h>
+#include <logger_recorder.h>
 #include <test.h>
 #include "../include/parallel.h"
 #include "system_wrapper.h"
@@ -43,22 +44,30 @@ static int count_items(void *context, size_t item, size_t worker) {
  *   How many it gives.
  * @param size_t expected_workers
  *   How many workers there are then.
+ * @param const char *expected_log
+ *   What the log has to say about it.
  *
  * @return int
- *   0 when the workers did all the items, otherwise 1.
+ *   The number of tests that failed.
  */
-static int check_threads(size_t thread_count, size_t expected_workers) {
+static int check_threads(size_t thread_count, size_t expected_workers, const char *expected_log) {
   atomic_int count = 0;
   struct parallel_report report = {.worker_count = 0};
   const struct parallel_request request = {.job = count_items, .context = &count, .item_count = 100, .worker_limit = 8};
+  struct logger_recorder recorder;
+  int recorder_status = logger_recorder_start(&recorder);
   limit_threads(thread_count);
   enum parallel_status status = parallel_run(&request, &report);
   lift_thread_limit();
   char subject[NAME_SIZE];
   (void)snprintf(subject, sizeof(subject), "a system that gives %zu threads", thread_count);
+  const char *log = logger_recorder_take(&recorder);
+  int failure_count = unit_test_text(subject, log, expected_log);
+  recorder_status += logger_recorder_stop(&recorder);
+  failure_count += unit_test_report(subject, recorder_status == 0, "the log was recorded");
   int done_count = atomic_load(&count);
   int is_right = status == PARALLEL_COMPLETE && report.worker_count == expected_workers && done_count == 100;
-  return unit_test_report(subject, is_right, "the workers that there are do all the items, and the report has their number");
+  return failure_count + unit_test_report(subject, is_right, "the workers that there are do all the items, and the report has their number");
 }
 
 /**
@@ -80,9 +89,9 @@ static int test_one_worker(void) {
 
 /** {@inheritdoc} */
 int run_thread_unit_tests(void) {
-  int failure_count = check_threads(0, 1);
-  failure_count += check_threads(1, 2);
-  failure_count += check_threads(6, 7);
-  failure_count += check_threads(7, 8);
+  int failure_count = check_threads(0, 1, "WARNING parallel: parallel_run() goes on with 1 of 8 workers: the system gives no more threads.\n");
+  failure_count += check_threads(1, 2, "WARNING parallel: parallel_run() goes on with 2 of 8 workers: the system gives no more threads.\n");
+  failure_count += check_threads(6, 7, "WARNING parallel: parallel_run() goes on with 7 of 8 workers: the system gives no more threads.\n");
+  failure_count += check_threads(7, 8, "");
   return failure_count + test_one_worker();
 }

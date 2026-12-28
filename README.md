@@ -16,7 +16,8 @@ of items, and it calls the function once for each of them. Its threads are those
 - **The same failure too:** when several jobs fail, the report always names the lowest item, and
   each item below it is done.
 - **A number for each worker,** so each one can have a workspace of its own without a lock.
-- **It goes on with fewer threads** when the system gives no more, and with none at all.
+- **It goes on with fewer threads** when the system gives no more, and with none at all. The log has
+  a warning then.
 - **One worker starts no thread.** So you can look for a mistake in your job as in any other code.
 
 ## Requirements
@@ -28,7 +29,7 @@ version of them. These libraries come first:
 | Library | Version | What it does here |
 |---|---|---|
 | [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.2.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.2.0) or later | gives the memory for the list of workers, and lets your program replace where it comes from |
-| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [2.0.1](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v2.0.1) or later | says why a run was refused |
+| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [2.0.1](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v2.0.1) or later | says why a run was refused, and when it goes on with fewer threads |
 
 The build also needs this one, which is only a header. `.github/build.sh` fetches it. A program
 that uses libparallel doesn't need it:
