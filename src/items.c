@@ -1,0 +1,41 @@
+/**
+ * @file items.c
+ * @brief Hand out the items of a run in their order, until all are taken or one has failed.
+ */
+
+#include <threads.h>
+#include "items.h"
+
+/** {@inheritdoc} */
+int parallel_internal_items_start(struct parallel_items *items, size_t count) {
+  *items = (struct parallel_items){.count = count};
+  int lock_status = mtx_init(&items->lock, mtx_plain);
+  return (lock_status == thrd_success) ? 0 : 1;
+}
+
+/** {@inheritdoc} */
+int parallel_internal_items_take(struct parallel_items *items, size_t *item_out) {
+  (void)mtx_lock(&items->lock); // A lock that is there can't be refused.
+  int has_item = items->failed_status == 0 && items->next_item < items->count;
+  if (has_item != 0) {
+    *item_out = items->next_item;
+    items->next_item++;
+  }
+  (void)mtx_unlock(&items->lock); // This thread has it.
+  return has_item;
+}
+
+/** {@inheritdoc} */
+void parallel_internal_items_fail(struct parallel_items *items, size_t item, int status) {
+  (void)mtx_lock(&items->lock); // A lock that is there can't be refused.
+  if (items->failed_status == 0 || item < items->failed_item) {
+    items->failed_item = item;
+    items->failed_status = status;
+  }
+  (void)mtx_unlock(&items->lock); // This thread has it.
+}
+
+/** {@inheritdoc} */
+void parallel_internal_items_end(struct parallel_items *items) {
+  mtx_destroy(&items->lock);
+}

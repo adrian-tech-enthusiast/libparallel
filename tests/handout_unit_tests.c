@@ -1,0 +1,127 @@
+/**
+ * @file handout_unit_tests.c
+ * @brief The tests of the hand-out: the items in their order, and the lowest failure.
+ *
+ * They call the functions of items.c one after the other, without a thread. So they can choose
+ * which of two items fails first, and a run can't.
+ */
+
+#include <stddef.h>
+#include <test.h>
+#include "../src/items.h"
+#include "handout_unit_tests.h"
+
+/**
+ * Two failures, in the order in which they are kept.
+ */
+struct failure_order {
+
+  /**
+   * What the test is about.
+   *
+   * @var const char *subject.
+   */
+  const char *subject;
+
+  /**
+   * The item that fails first. Its job returns 7.
+   *
+   * @var size_t first_item.
+   */
+  size_t first_item;
+
+  /**
+   * The item that fails after it. Its job returns 8.
+   *
+   * @var size_t second_item.
+   */
+  size_t second_item;
+
+  /**
+   * The item that has to stay.
+   *
+   * @var size_t expected_item.
+   */
+  size_t expected_item;
+
+  /**
+   * The number that has to stay.
+   *
+   * @var int expected_status.
+   */
+  int expected_status;
+};
+
+/**
+ * Take all items, one after the other.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_order(void) {
+  struct parallel_items items;
+  int start_status = parallel_internal_items_start(&items, 3);
+  size_t taken_items[3] = {9, 9, 9};
+  int taken_count = 0;
+  for (size_t i = 0; i < 3; i++) {
+    taken_count += parallel_internal_items_take(&items, &taken_items[i]);
+  }
+  size_t item = 9;
+  int has_fourth = parallel_internal_items_take(&items, &item);
+  parallel_internal_items_end(&items);
+  int is_in_order = taken_items[0] == 0 && taken_items[1] == 1 && taken_items[2] == 2;
+  int failure_count = unit_test_report("three items", start_status == 0 && taken_count == 3 && is_in_order != 0, "they come in their order");
+  return failure_count + unit_test_report("three items", has_fourth == 0 && item == 9, "there is no fourth one, and its place stays as it was");
+}
+
+/**
+ * Ask for an item after a failure.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_none_after_failure(void) {
+  struct parallel_items items;
+  int start_status = parallel_internal_items_start(&items, 3);
+  size_t item = 9;
+  int has_first = parallel_internal_items_take(&items, &item);
+  parallel_internal_items_fail(&items, item, 7);
+  int has_second = parallel_internal_items_take(&items, &item);
+  parallel_internal_items_end(&items);
+  return unit_test_report("an item after a failure", start_status == 0 && has_first != 0 && has_second == 0, "there is none");
+}
+
+/**
+ * Keep two failures, and look which one stays.
+ *
+ * @param const struct failure_order *order
+ *   The failures.
+ *
+ * @return int
+ *   0 when the right one stays, otherwise 1.
+ */
+static int check_failure_order(const struct failure_order *order) {
+  struct parallel_items items;
+  int start_status = parallel_internal_items_start(&items, 10);
+  parallel_internal_items_fail(&items, order->first_item, 7);
+  parallel_internal_items_fail(&items, order->second_item, 8);
+  parallel_internal_items_end(&items);
+  int is_right = items.failed_item == order->expected_item && items.failed_status == order->expected_status;
+  return unit_test_report(order->subject, start_status == 0 && is_right != 0, "the failure of the lower item stays");
+}
+
+/** {@inheritdoc} */
+int run_handout_unit_tests(void) {
+  static const struct failure_order orders[] = {
+    {"the lower item fails first", 4, 5, 4, 7},
+    {"the lower item fails last", 5, 4, 4, 8},
+    {"item 0 fails first", 0, 1, 0, 7},
+    {"item 0 fails last", 1, 0, 0, 8},
+  };
+  int failure_count = test_order();
+  failure_count += test_none_after_failure();
+  for (size_t i = 0; i < sizeof(orders) / sizeof(orders[0]); i++) {
+    failure_count += check_failure_order(&orders[i]);
+  }
+  return failure_count;
+}

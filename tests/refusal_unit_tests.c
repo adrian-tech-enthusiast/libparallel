@@ -1,0 +1,136 @@
+/**
+ * @file refusal_unit_tests.c
+ * @brief The tests of what is refused, and of what the log says then.
+ */
+
+#include <stdint.h>
+#include <allocator_counter.h>
+#include <logger_recorder.h>
+#include <test.h>
+#include "../include/parallel.h"
+#include "refusal_unit_tests.h"
+#include "system_wrapper.h"
+
+/**
+ * Count a job that should never have been started.
+ *
+ * @param void *context
+ *   The count, an int. A right run here has one worker.
+ * @param size_t item
+ *   Not used.
+ * @param size_t worker
+ *   Not used.
+ *
+ * @return int
+ *   0.
+ */
+static int count_job(void *context, size_t item, size_t worker) {
+  int *count = context;
+  (void)item;
+  (void)worker;
+  (*count)++;
+  return 0;
+}
+
+/**
+ * Check that a request is refused: no job starts, the report has zeros, and the log says why.
+ *
+ * @param const char *subject
+ *   What is wrong with it.
+ * @param const struct parallel_request *request
+ *   The request. Its context is an int, the count of the jobs.
+ * @param const int *job_count
+ *   This count.
+ * @param const char *expected_log
+ *   What the log has to say.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int check_refusal(const char *subject, const struct parallel_request *request, const int *job_count, const char *expected_log) {
+  struct logger_recorder recorder;
+  int start_status = logger_recorder_start(&recorder);
+  struct parallel_report report = {.worker_count = 99, .failed_item = 99, .failed_status = 99};
+  enum parallel_status status = parallel_run(request, &report);
+  const char *log = logger_recorder_take(&recorder);
+  int failure_count = unit_test_text(subject, log, expected_log);
+  int stop_status = logger_recorder_stop(&recorder);
+  int is_empty = report.worker_count == 0 && report.failed_item == 0 && report.failed_status == 0;
+  int is_refused = status == PARALLEL_REFUSED && *job_count == 0 && is_empty != 0;
+  failure_count += unit_test_report(subject, is_refused, "it is refused, no job starts, and the report has zeros");
+  return failure_count + unit_test_report(subject, start_status == 0 && stop_status == 0, "the log was recorded");
+}
+
+/**
+ * Refuse the requests that are wrong.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_wrong_requests(void) {
+  static const char wrong_limit[] = "ERROR parallel: parallel_run() needs a limit of 1 to 1,024 workers.\n";
+  static const char no_job[] = "ERROR parallel: parallel_run() needs a request with a job.\n";
+  int job_count = 0;
+  struct parallel_request request = {.job = count_job, .context = &job_count, .item_count = 5, .worker_limit = 0};
+  int failure_count = check_refusal("no request", NULL, &job_count, no_job);
+  failure_count += check_refusal("no worker", &request, &job_count, wrong_limit);
+  request.worker_limit = PARALLEL_MOST_WORKERS + 1;
+  failure_count += check_refusal("one worker too many", &request, &job_count, wrong_limit);
+  request.worker_limit = SIZE_MAX;
+  failure_count += check_refusal("a limit that went below 0", &request, &job_count, wrong_limit);
+  request.item_count = 0;
+  failure_count += check_refusal("a wrong limit for no items", &request, &job_count, wrong_limit);
+  request = (struct parallel_request){.context = &job_count, .item_count = 5, .worker_limit = 1};
+  return failure_count + check_refusal("no job", &request, &job_count, no_job);
+}
+
+/**
+ * Run without a place for the report.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_missing_report(void) {
+  int job_count = 0;
+  const struct parallel_request request = {.job = count_job, .context = &job_count, .item_count = 5, .worker_limit = 1};
+  struct logger_recorder recorder;
+  int start_status = logger_recorder_start(&recorder);
+  enum parallel_status status = parallel_run(&request, NULL);
+  const char *log = logger_recorder_take(&recorder);
+  int failure_count = unit_test_text("no place for the report", log, "ERROR parallel: parallel_run() needs a place for its report.\n");
+  int stop_status = logger_recorder_stop(&recorder);
+  failure_count += unit_test_report("no place for the report", status == PARALLEL_REFUSED && job_count == 0, "the run is refused, and no job starts");
+  return failure_count + unit_test_report("no place for the report", start_status == 0 && stop_status == 0, "the log was recorded");
+}
+
+/**
+ * Run without memory, and then without a lock.
+ *
+ * @return int
+ *   The number of tests that failed.
+ */
+static int test_missing_means(void) {
+  int job_count = 0;
+  const struct parallel_request request = {.job = count_job, .context = &job_count, .item_count = 5, .worker_limit = 1};
+  struct allocator_counter *counter = allocator_counter_of_program();
+  if (counter == NULL) {
+    return unit_test_report("the counter of the program", 0, "it is there");
+  }
+  allocator_counter_fail_from(counter, 1);
+  int failure_count = check_refusal("no memory", &request, &job_count, "ERROR parallel: parallel_run() has no memory for its workers.\n");
+  allocator_counter_fail_none(counter);
+  refuse_next_lock();
+  failure_count += check_refusal("no lock", &request, &job_count, "ERROR parallel: parallel_run() got no lock from the system.\n");
+  struct parallel_report report = {.worker_count = 0};
+  enum parallel_status status = parallel_run(&request, &report);
+  failure_count += unit_test_report("a right run after the refused ones", status == PARALLEL_COMPLETE && job_count == 5 && report.worker_count == 1, "it does its items");
+  int lock_count = count_open_locks();
+  return failure_count + unit_test_report("all runs until now", lock_count == 0, "each has given its lock back");
+}
+
+/** {@inheritdoc} */
+int run_refusal_unit_tests(void) {
+  int failure_count = test_wrong_requests();
+  failure_count += test_missing_report();
+  return failure_count + test_missing_means();
+}
