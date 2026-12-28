@@ -24,9 +24,9 @@ struct parallel_items {
   /**
    * How many items there are.
    *
-   * @var size_t count.
+   * @var size_t item_count.
    */
-  size_t count;
+  size_t item_count;
 
   /**
    * The next item that nobody has taken.
@@ -55,13 +55,13 @@ struct parallel_items {
  *
  * @param struct parallel_items *items
  *   The items. parallel_internal_items_end() gives their lock back.
- * @param size_t count
+ * @param size_t item_count
  *   How many there are.
  *
  * @return int
  *   0 on success; 1 when the system gives no lock.
  */
-int parallel_internal_items_start(struct parallel_items *items, size_t count);
+int parallel_internal_items_start(struct parallel_items *items, size_t item_count);
 
 /**
  * Take the next item. After a failure, there is none.

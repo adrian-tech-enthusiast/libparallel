@@ -105,8 +105,8 @@ static int check_failure_order(const struct failure_order *order) {
   int start_status = parallel_internal_items_start(&items, 10);
   parallel_internal_items_fail(&items, order->first_item, 7);
   parallel_internal_items_fail(&items, order->second_item, 8);
-  parallel_internal_items_end(&items);
   int is_right = items.failed_item == order->expected_item && items.failed_status == order->expected_status;
+  parallel_internal_items_end(&items);
   return unit_test_report(order->subject, start_status == 0 && is_right != 0, "the failure of the lower item stays");
 }
 
