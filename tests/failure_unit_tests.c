@@ -7,7 +7,6 @@
 #include <stdio.h>
 #include <test.h>
 #include "../include/parallel.h"
-#include "bounded_wait.h"
 #include "failure_unit_tests.h"
 
 /**
@@ -94,7 +93,7 @@ static int do_or_fail(void *context, size_t item, size_t worker) {
   if (run->is_higher_first == 0) {
     return 3;
   }
-  int has_higher_failed = bounded_wait_for(&run->has_higher_failed, 1);
+  int has_higher_failed = unit_test_wait_for(&run->has_higher_failed, 1);
   return (has_higher_failed != 0) ? 3 : 5;
 }
 

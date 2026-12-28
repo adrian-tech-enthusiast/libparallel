@@ -8,7 +8,6 @@
 #include <threads.h>
 #include <test.h>
 #include "../include/parallel.h"
-#include "bounded_wait.h"
 #include "worker_unit_tests.h"
 
 /**
@@ -103,7 +102,7 @@ static int watch_number(void *context, size_t item, size_t worker) {
   int is_first = (worker == 0);
   atomic_fetch_add(&watch->stranger_count, (is_caller == is_first) ? 0 : 1);
   atomic_fetch_add(&watch->begun_count, 1);
-  int have_all_begun = bounded_wait_for(&watch->begun_count, watch->worker_count);
+  int have_all_begun = unit_test_wait_for(&watch->begun_count, watch->worker_count);
   atomic_store(&watch->is_taken[worker], 0);
   return (have_all_begun != 0) ? 0 : 1;
 }
@@ -225,7 +224,7 @@ static int start_inner_run(void *context, size_t item, size_t worker) {
   struct inner_runs *runs = context;
   (void)worker;
   atomic_fetch_add(&runs->begun_count, 1);
-  int have_all_begun = bounded_wait_for(&runs->begun_count, INNER_RUN_COUNT);
+  int have_all_begun = unit_test_wait_for(&runs->begun_count, INNER_RUN_COUNT);
   if (have_all_begun == 0) {
     return 1;
   }
