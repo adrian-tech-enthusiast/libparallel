@@ -6,6 +6,7 @@
 #include <threads.h>
 #include <allocator.h>
 #include <logger.h>
+#include <num.h>
 #include "../include/parallel.h"
 #include "items.h"
 
@@ -157,7 +158,7 @@ static enum parallel_status refuse(const char *reason) {
  *   How the run ended.
  */
 static enum parallel_status run_items(const struct parallel_request *request, struct parallel_report *report_out) {
-  size_t count = (request->worker_limit < request->item_count) ? request->worker_limit : request->item_count;
+  size_t count = num_smaller_size(request->worker_limit, request->item_count);
   struct parallel_items items;
   int items_status = parallel_internal_items_start(&items, request->item_count);
   if (items_status != 0) {

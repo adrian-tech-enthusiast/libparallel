@@ -34,7 +34,7 @@ that uses libparallel doesn't need it:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.4.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.4.0) or later | liballocator is built with it |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.4.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.4.0) or later | gives the smaller one of the two numbers that limit the workers; liballocator is built with it too |
 
 ## Installation
 
@@ -117,7 +117,7 @@ int main(void) {
 
 It prints:
 
-```
+```text
 78498 primes below 1,000,000.
 ```
 
@@ -164,7 +164,7 @@ int main(void) {
 
 It prints:
 
-```
+```text
 Text 2 is wrong, for the reason 2.
 ```
 
@@ -188,7 +188,8 @@ Text 2 is wrong, for the reason 2.
 - **A job ends by returning,** and never with `thrd_exit()` or `longjmp()`.
 - **A large array belongs in a workspace:** the stack of a thread can be small.
 - **`errno` belongs to each thread.** A job that fails keeps its reason in the context.
-- **A job that starts a run of its own** multiplies the threads: 8 workers with 8 each are 64.
+- **Several threads may each have a run** at the same time.
+- **A job may start a run of its own.** That multiplies the threads: 8 workers with 8 each are 64.
 - **To start the workers takes time,** and a run ends them again. These are the times of a whole run
   with 1,000 items that do nothing, as the median of 5,001 runs on a busy computer with 16 cores:
 

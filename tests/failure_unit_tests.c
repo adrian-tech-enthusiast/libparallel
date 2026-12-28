@@ -5,9 +5,9 @@
 
 #include <stdatomic.h>
 #include <stdio.h>
-#include <threads.h>
 #include <test.h>
 #include "../include/parallel.h"
+#include "bounded_wait.h"
 #include "failure_unit_tests.h"
 
 /**
@@ -77,7 +77,8 @@ struct failing_run {
  *   Not used.
  *
  * @return int
- *   3 for the lowest item that fails, 4 for the higher ones, and otherwise 0.
+ *   3 for the lowest item that fails, 4 for the higher ones, and otherwise 0; 5 when no higher one
+ *   failed before the lowest one.
  */
 static int do_or_fail(void *context, size_t item, size_t worker) {
   struct failing_run *run = context;
@@ -90,10 +91,11 @@ static int do_or_fail(void *context, size_t item, size_t worker) {
     run->done_counts[item]++;
     return 0;
   }
-  while (run->is_higher_first != 0 && atomic_load(&run->has_higher_failed) == 0) {
-    thrd_yield();
+  if (run->is_higher_first == 0) {
+    return 3;
   }
-  return 3;
+  int has_higher_failed = bounded_wait_for(&run->has_higher_failed, 1);
+  return (has_higher_failed != 0) ? 3 : 5;
 }
 
 /**

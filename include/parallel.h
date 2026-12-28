@@ -11,7 +11,8 @@
  *   item. They can be read without a lock when parallel_run() has returned.
  * - **What several jobs share** while they run needs the atomic types of C11, or a lock.
  * - **`errno` belongs to each thread.** So a job gives its reason through its context.
- * - **A job that starts a run of its own** multiplies the threads.
+ * - **Several threads may each have a run** at the same time. A job may start a run of its own
+ *   too, and that multiplies the threads.
  */
 
 #ifndef PARALLEL_H
