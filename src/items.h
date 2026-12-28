@@ -1,0 +1,102 @@
+/**
+ * @file items.h
+ * @brief Hand out the items of a run in their order, until all are taken or one has failed.
+ */
+
+#ifndef ITEMS_H
+#define ITEMS_H
+
+#include <stddef.h>
+#include <threads.h>
+
+/**
+ * The items of a run. All workers share them.
+ */
+struct parallel_items {
+
+  /**
+   * The lock of the other fields.
+   *
+   * @var mtx_t lock.
+   */
+  mtx_t lock;
+
+  /**
+   * How many items there are.
+   *
+   * @var size_t count.
+   */
+  size_t count;
+
+  /**
+   * The next item that nobody has taken.
+   *
+   * @var size_t next_item.
+   */
+  size_t next_item;
+
+  /**
+   * The lowest item that failed. It counts only when failed_status isn't 0.
+   *
+   * @var size_t failed_item.
+   */
+  size_t failed_item;
+
+  /**
+   * What the job of this item returned. 0 while none has failed.
+   *
+   * @var int failed_status.
+   */
+  int failed_status;
+};
+
+/**
+ * Prepare the items.
+ *
+ * @param struct parallel_items *items
+ *   The items. parallel_internal_items_end() gives their lock back.
+ * @param size_t count
+ *   How many there are.
+ *
+ * @return int
+ *   0 on success; 1 when the system gives no lock.
+ */
+int parallel_internal_items_start(struct parallel_items *items, size_t count);
+
+/**
+ * Take the next item. After a failure, there is none.
+ *
+ * Both are asked under one lock. Otherwise a worker could hold an item that it hasn't started,
+ * and leave it out because a higher one has just failed. The report would name the higher one.
+ *
+ * @param struct parallel_items *items
+ *   The items.
+ * @param size_t *item_out
+ *   Receives the item, when there is one.
+ *
+ * @return int
+ *   1 when there is an item, otherwise 0.
+ */
+int parallel_internal_items_take(struct parallel_items *items, size_t *item_out);
+
+/**
+ * Keep a failure, unless a lower item has failed too.
+ *
+ * @param struct parallel_items *items
+ *   The items.
+ * @param size_t item
+ *   The item that failed.
+ * @param int status
+ *   What its job returned, which isn't 0.
+ */
+void parallel_internal_items_fail(struct parallel_items *items, size_t item, int status);
+
+/**
+ * Give the lock back. No worker uses the items any more.
+ *
+ * @param struct parallel_items *items
+ *   The items.
+ */
+void parallel_internal_items_end(struct parallel_items *items);
+
+#endif // ITEMS_H

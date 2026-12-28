@@ -1,2 +1,269 @@
 # libparallel
-A C library that runs a job for each of many items on several threads, with the same results for every number of threads.
+
+| **Language** | **Coverage** |
+|---|---|
+| ![C11](.github/language.svg) | [![coverage](.github/coverage.svg)](https://github.com/adrian-tech-enthusiast/libparallel/actions/workflows/unit-tests.yml) |
+
+A C library to run one job for many items on several threads. You give it a function and the number
+of items, and it calls the function once for each of them. Its threads are those of C11.
+
+## Features
+
+- **One function:** no pool to create, no queue to fill, and nothing to clean up.
+- **Every core stays busy:** a worker that is ready takes the next item, so long and short items
+  mix well.
+- **The same results for every number of workers,** as long as a job uses only its item.
+- **The same failure too:** when several jobs fail, the report always names the lowest item, and
+  each item below it is done.
+- **A number for each worker,** so each one can have a workspace of its own without a lock.
+- **It goes on with fewer threads** when the system gives no more, and with none at all.
+- **One worker starts no thread.** So you can look for a mistake in your job as in any other code.
+
+## Requirements
+
+You need a C compiler and a C library that have the threads of C11 in `<threads.h>`, such as `gcc`
+or `clang` with glibc 2.34 or later. Ubuntu 22.04 and Debian 12 have it, and every later
+version of them. These libraries come first:
+
+| Library | Version | What it does here |
+|---|---|---|
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.2.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.2.0) or later | gives the memory for the list of workers, and lets your program replace where it comes from |
+| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [2.0.1](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v2.0.1) or later | says why a run was refused |
+
+The build also needs this one, which is only a header. `.github/build.sh` fetches it. A program
+that uses libparallel doesn't need it:
+
+| Library | Version | What it does here |
+|---|---|---|
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.5.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.5.0) or later | gives the smaller one of the two numbers that limit the workers; liballocator is built with it too |
+
+## Installation
+
+The newest version is on the [releases
+page](https://github.com/adrian-tech-enthusiast/libparallel/releases). After the first two
+libraries above, these commands install version 1.0.0:
+
+1. Download the library and its header:
+
+   ```bash
+   VERSION=v1.0.0
+   sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so -o /usr/local/lib/libparallel.so
+   sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libparallel/$VERSION/include/parallel.h -o /usr/local/include/parallel.h
+   ```
+
+2. Tell the system where it is. The second command prints the path when it is found:
+
+   ```bash
+   sudo ldconfig
+   ldconfig -p | grep libparallel.so
+   ```
+
+To put the library into your program instead, take `libparallel.a` from the same release: the
+section [Compiling](#compiling) has the command. To build the library yourself, clone the
+repository, run `.github/build.sh`, and then `sudo .github/build.sh install`, which writes to
+`/usr/local`, or to the folder in `PREFIX`.
+
+## Usage
+
+### Example: count in blocks
+
+Each item is a block of numbers, and each one has its own place for its result. So no job needs a
+lock, and the sum is the same for every number of workers.
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <parallel.h>
+
+#define BLOCK_COUNT 100
+#define BLOCK_SIZE 10000
+
+// Count the primes of one block of numbers. Each item has its own place in the array.
+static int count_primes(void *context, size_t item, size_t worker) {
+  int *counts = context;
+  (void)worker;
+  size_t start = item * BLOCK_SIZE;
+  for (size_t number = start; number < start + BLOCK_SIZE; number++) {
+    int is_prime = (number >= 2);
+    for (size_t i = 2; i * i <= number && is_prime != 0; i++) {
+      is_prime = (number % i != 0);
+    }
+    counts[item] += is_prime;
+  }
+  return 0;
+}
+
+int main(void) {
+  static int counts[BLOCK_COUNT];
+  const struct parallel_request request = {
+    .job = count_primes,
+    .context = counts,
+    .item_count = BLOCK_COUNT,
+    .worker_limit = 4,
+  };
+  struct parallel_report report;
+  if (parallel_run(&request, &report) != PARALLEL_COMPLETE) {
+    fprintf(stderr, "Error: the primes were not counted.\n");
+    return EXIT_FAILURE;
+  }
+
+  int sum = 0;
+  for (size_t i = 0; i < BLOCK_COUNT; i++) {
+    sum += counts[i];
+  }
+  printf("%d primes below 1,000,000.\n", sum);
+  return EXIT_SUCCESS;
+}
+```
+
+It prints:
+
+```text
+78498 primes below 1,000,000.
+```
+
+### Example: the first item that fails
+
+A job that returns another number than 0 has failed. Here, the texts 2 and 4 are wrong. The report
+names text 2 each time, also when another worker is ready with text 4 before.
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <parallel.h>
+
+#define TEXT_COUNT 6
+
+// Fail with 1 when a text is empty, and with 2 when it is no whole number.
+static int check_text(void *context, size_t item, size_t worker) {
+  const char *const *texts = context;
+  (void)worker;
+  char *end = NULL;
+  (void)strtol(texts[item], &end, 10);
+  if (end == texts[item]) {
+    return 1;
+  }
+  return (*end == '\0') ? 0 : 2;
+}
+
+int main(void) {
+  const char *texts[TEXT_COUNT] = {"12", "7", "3x", "40", "", "5"};
+  const struct parallel_request request = {
+    .job = check_text,
+    .context = texts,
+    .item_count = TEXT_COUNT,
+    .worker_limit = 4,
+  };
+  struct parallel_report report;
+  enum parallel_status status = parallel_run(&request, &report);
+  if (status == PARALLEL_FAILED) {
+    printf("Text %zu is wrong, for the reason %d.\n", report.failed_item, report.failed_status);
+  }
+  return (status == PARALLEL_REFUSED) ? EXIT_FAILURE : EXIT_SUCCESS;
+}
+```
+
+It prints:
+
+```text
+Text 2 is wrong, for the reason 2.
+```
+
+### Good to know
+
+- **How a run ends:**
+
+  | Status | What it means |
+  |---|---|
+  | `PARALLEL_COMPLETE` | each item is done |
+  | `PARALLEL_FAILED` | a job failed: `failed_item` and `failed_status` say which one, and what it returned |
+  | `PARALLEL_REFUSED` | no job was started, and the log says why. All numbers of the report are 0 |
+
+- **After a failure,** no further item starts, and the jobs that are running come to their end. Each
+  item below `failed_item` is done, and went well. Of those above it, some can be done.
+- **What several jobs share** while they run needs the atomic types of C11, or a lock. Their results
+  can be read without one when `parallel_run()` has returned.
+- **A workspace for each worker:** make as many as `worker_limit`, and take the one with the number
+  in `worker`. No two jobs have the same number at the same time.
+- **A result must not depend on `worker`:** which worker gets which item is different each time.
+- **A job ends by returning,** and never with `thrd_exit()` or `longjmp()`.
+- **A large array belongs in a workspace:** the stack of a thread can be small.
+- **`errno` belongs to each thread.** A job that fails keeps its reason in the context.
+- **Several threads may each have a run** at the same time.
+- **A job may start a run of its own.** That multiplies the threads: 8 workers with 8 each are 64.
+- **To start the workers takes time,** and a run ends them again. These are the times of a whole run
+  with 1,000 items that do nothing, as the median of 5,001 runs on a busy computer with 16 cores:
+
+  | Workers | Time |
+  |---|---|
+  | 1 | 0.01 ms |
+  | 4 | 0.06 ms |
+  | 16 | 0.23 ms |
+
+  So a run is worth it when its items take some milliseconds together. When a single item takes less
+  than a microsecond, put many of them into one.
+
+### Compiling
+
+Save an example as `my_program.c`, and link it with the library:
+
+```bash
+gcc -o my_program my_program.c -lparallel
+```
+
+With the static libraries, the program needs none of them when it runs. Each one stands before
+those that it calls:
+
+```bash
+gcc -o my_program my_program.c libparallel.a liblogger.a liballocator.a
+```
+
+## API
+
+Everything is described in [`include/parallel.h`](include/parallel.h):
+
+| Name | What it is |
+|---|---|
+| `parallel_run()` | runs a job once for each item, and waits for the end |
+| `parallel_job_function` | the type of your job |
+| `struct parallel_request` | what to do: the job, its context, the number of items, and how many workers there may be |
+| `struct parallel_report` | how it went: the number of workers, and the item that failed |
+| `enum parallel_status` | how the run ended |
+| `PARALLEL_MOST_WORKERS` | the most workers of a run, 1,024 |
+
+## How it is built
+
+Two files in `src/` share the work, and `parallel.c` calls `items.c`:
+
+| File | What it does |
+|---|---|
+| `parallel.c` | checks the request, starts the workers, waits for them, and writes the report |
+| `items.c` | hands out the items in their order, and keeps the lowest one that failed |
+
+So this happens in `parallel_run()` with 100 items and 4 workers: `parallel.c` looks at the
+request, makes the list of the workers, and starts three threads. The calling thread is worker 0,
+and works too. Each worker asks `items.c` for an item, calls your job with it, and comes back for
+the next one. When a job fails, `items.c` keeps the item, and has none for anybody after that. When
+all workers are done, `parallel.c` takes the failure from `items.c`, if there is one, and the run is
+over.
+
+An item is taken under a lock, which also asks for a failure. Without it, a worker could have item 5
+in its hand, and leave it out because item 6 has just failed. The report would then name item 6,
+although item 5 fails too.
+
+## Contributing
+
+Bug reports and pull requests are welcome.
+
+1. Fork the repository, and create a branch for your change.
+2. Make the change with a test for it, and run `.github/build.sh`, which builds the library and runs
+   the tests.
+3. Open a pull request that says what you changed and why.
+
+## License
+
+This library is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
+
+## Contact
+
+Mr. Adrián Morelos, <adrian.tech.enthusiast@gmail.com>
