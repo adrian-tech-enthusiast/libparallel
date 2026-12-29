@@ -38,6 +38,9 @@ that uses libparallel doesn't need it:
 |---|---|---|
 | [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.5.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.5.0) or later | gives the smaller one of the two numbers that limit the workers; liballocator is built with it too |
 
+Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest), and
+`.github/build.sh` fetches it.
+
 ## Installation
 
 The newest version is on the [releases
