@@ -178,19 +178,24 @@ Text 2 is wrong, for the reason 2.
   |---|---|
   | `PARALLEL_COMPLETE` | each item is done |
   | `PARALLEL_FAILED` | a job failed: `failed_item` and `failed_status` say which one, and what it returned |
-  | `PARALLEL_REFUSED` | no job was started, and the log says why. All numbers of the report are 0 |
+  | `PARALLEL_REFUSED` | no job was started: the request is wrong, or the system gives no memory or no lock. The log says why, and all numbers of the report are 0 |
 
+- **How many workers?** For work that only calculates, take the number of the computer's cores. C11
+  can't count them, so let your program have a setting for it.
 - **After a failure,** no further item starts, and the jobs that are running come to their end. Each
   item below `failed_item` is done, and went well. Of those above it, some can be done.
 - **What several jobs share** while they run needs the atomic types of C11, or a lock. Their results
   can be read without one when `parallel_run()` has returned.
 - **A workspace for each worker:** make as many as `worker_limit`, and take the one with the number
-  in `worker`. No two jobs have the same number at the same time.
+  in `worker`. No two jobs of one run have the same number at the same time. Each run has a worker
+  0, so two runs at the same time need workspaces of their own.
 - **A result must not depend on `worker`:** which worker gets which item is different each time.
 - **A job ends by returning,** and never with `thrd_exit()` or `longjmp()`.
 - **A large array belongs in a workspace:** the stack of a thread can be small.
 - **`errno` belongs to each thread.** A job that fails keeps its reason in the context.
-- **Several threads may each have a run** at the same time.
+- **Several threads may each have a run** at the same time, when the allocator of your program
+  allows it: each run asks for its memory on the thread that calls it. An arena or a pool of
+  liballocator is for one thread at a time.
 - **A job may start a run of its own.** That multiplies the threads: 8 workers with 8 each are 64.
 - **To start the workers takes time,** and a run ends them again. These are the times of a whole run
   with 1,000 items that do nothing, as the median of 5,001 runs on a busy computer with 16 cores:
