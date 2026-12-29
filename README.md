@@ -19,6 +19,7 @@ of items, and it calls the function once for each of them. Its threads are those
 - **It goes on with fewer threads** when the system gives no more, and with none at all. The log has
   a warning then.
 - **One worker starts no thread.** So you can look for a mistake in your job as in any other code.
+- **It counts the processors** that your program may use, also when it was started with `taskset`.
 
 ## Requirements
 
@@ -103,7 +104,7 @@ int main(void) {
     .job = count_primes,
     .context = counts,
     .item_count = BLOCK_COUNT,
-    .worker_limit = 4,
+    .worker_limit = parallel_count_processors(),
   };
   struct parallel_report report;
   if (parallel_run(&request, &report) != PARALLEL_COMPLETE) {
@@ -183,8 +184,13 @@ Text 2 is wrong, for the reason 2.
   | `PARALLEL_FAILED` | a job failed: `failed_item` and `failed_status` say which one, and what it returned |
   | `PARALLEL_REFUSED` | no job was started: the request is wrong, or the system gives no memory or no lock. The log says why, and all numbers of the report are 0 |
 
-- **How many workers?** For work that only calculates, take the number of the computer's cores. C11
-  can't count them, so let your program have a setting for it.
+- **How many workers?** For work that only calculates, take `parallel_count_processors()`. It is
+  the number of processors that your program may use, and at most 1,024: a program that was started
+  with `taskset -c 0-3` gets 4. A limit on the time, such as `--cpus` of Docker, doesn't count.
+- **Where this number comes from:** C11 has no function for it, so the library reads two files of
+  Linux. `/proc/thread-self/status` has the processors that the thread may use, and
+  `/sys/devices/system/cpu/online` has those that are switched on. On another system the number is
+  1, and the log has a warning.
 - **After a failure,** no further item starts, and the jobs that are running come to their end. Each
   item below `failed_item` is done, and went well. Of those above it, some can be done.
 - **What several jobs share** while they run needs the atomic types of C11, or a lock. Their results
@@ -234,6 +240,7 @@ Everything is described in [`include/parallel.h`](include/parallel.h):
 | Name | What it is |
 |---|---|
 | `parallel_run()` | runs a job once for each item, and waits for the end |
+| `parallel_count_processors()` | counts the processors that the program may use |
 | `parallel_job_function` | the type of your job |
 | `struct parallel_request` | what to do: the job, its context, the number of items, and how many workers there may be |
 | `struct parallel_report` | how it went: the number of workers, and the item that failed |
@@ -242,12 +249,13 @@ Everything is described in [`include/parallel.h`](include/parallel.h):
 
 ## How it is built
 
-Two files in `src/` share the work, and `parallel.c` calls `items.c`:
+Three files in `src/` share the work. `parallel.c` calls `items.c`, and `processors.c` stands alone:
 
 | File | What it does |
 |---|---|
 | `parallel.c` | checks the request, starts the workers, waits for them, and writes the report |
 | `items.c` | hands out the items in their order, and keeps the lowest one that failed |
+| `processors.c` | reads the two files of Linux, and counts the processors that both name |
 
 So this happens in `parallel_run()` with 100 items and 4 workers: `parallel.c` looks at the
 request, makes the list of the workers, and starts three threads. The calling thread is worker 0,

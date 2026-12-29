@@ -1,13 +1,16 @@
 /**
  * @file system_wrapper.c
- * @brief Let the system refuse a thread or a lock when a test asks for that, count both, and let
- *   threads wait for a failure.
+ * @brief Let the system refuse a thread or a lock when a test asks for that, count both, let
+ *   threads wait for a failure, and give other processors.
  *
- * Several runs can start at the same time, so the numbers here are atomic.
+ * Several runs can start at the same time, so the numbers here are atomic. The two planned files
+ * are for one thread only.
  */
 
 #include <stdatomic.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 #include <threads.h>
 #include <test.h>
 #include "system_wrapper.h"
@@ -46,6 +49,21 @@ static atomic_int is_failure_kept = 0;
  * 1 when the next thread that gives a lock back has to wait for a failure.
  */
 static atomic_int is_next_unlock_held = 0;
+
+/**
+ * 1 when the two files that name the processors are planned.
+ */
+static int are_files_planned = 0;
+
+/**
+ * The planned text of the file about the thread. NULL when it isn't there.
+ */
+static const char *planned_status = NULL;
+
+/**
+ * The planned text of the file with the processors that are switched on. NULL when it isn't there.
+ */
+static const char *planned_online = NULL;
 
 /**
  * Call the system's own thrd_create().
@@ -141,6 +159,32 @@ int __real_mtx_unlock(mtx_t *mutex);
  */
 int __wrap_mtx_unlock(mtx_t *mutex);
 
+/**
+ * Call the system's own fopen().
+ *
+ * @param const char *path
+ *   The file.
+ * @param const char *mode
+ *   What it is opened for.
+ *
+ * @return FILE*
+ *   The file, or NULL.
+ */
+FILE* __real_fopen(const char *path, const char *mode);
+
+/**
+ * Open a file, or a planned one in its place.
+ *
+ * @param const char *path
+ *   The file.
+ * @param const char *mode
+ *   What it is opened for.
+ *
+ * @return FILE*
+ *   The file, or NULL.
+ */
+FILE* __wrap_fopen(const char *path, const char *mode);
+
 /** {@inheritdoc} */
 void limit_threads(size_t count) {
   atomic_store(&threads_left, count);
@@ -227,4 +271,37 @@ int __wrap_mtx_unlock(mtx_t *mutex) {
     (void)wait_for_failure(); // Without a failure, the test sees that by itself.
   }
   return status;
+}
+
+/** {@inheritdoc} */
+void plan_processor_files(const char *status_text, const char *online_text) {
+  are_files_planned = 1;
+  planned_status = status_text;
+  planned_online = online_text;
+}
+
+/** {@inheritdoc} */
+void leave_processor_files(void) {
+  are_files_planned = 0;
+}
+
+/** {@inheritdoc} */
+FILE* __wrap_fopen(const char *path, const char *mode) {
+  if (are_files_planned == 0) {
+    return __real_fopen(path, mode);
+  }
+
+  // A file with another name isn't there, so the library has to ask for the right ones.
+  const char *text = NULL;
+  if (strcmp(path, "/proc/thread-self/status") == 0) {
+    text = planned_status;
+  }
+  if (strcmp(path, "/sys/devices/system/cpu/online") == 0) {
+    text = planned_online;
+  }
+  if (text == NULL) {
+    return NULL;
+  }
+  size_t length = strlen(text);
+  return unit_test_open_text(text, length);
 }
