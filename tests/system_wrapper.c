@@ -291,8 +291,14 @@ FILE* __wrap_fopen(const char *path, const char *mode) {
     return __real_fopen(path, mode);
   }
 
-  // The library asks for these two files only.
-  const char *text = (strcmp(path, "/proc/thread-self/status") == 0) ? planned_status : planned_online;
+  // A file with another name isn't there, so the library has to ask for the right ones.
+  const char *text = NULL;
+  if (strcmp(path, "/proc/thread-self/status") == 0) {
+    text = planned_status;
+  }
+  if (strcmp(path, "/sys/devices/system/cpu/online") == 0) {
+    text = planned_online;
+  }
   if (text == NULL) {
     return NULL;
   }
