@@ -11,8 +11,12 @@
  *   item. They can be read without a lock when parallel_run() has returned.
  * - **What several jobs share** while they run needs the atomic types of C11, or a lock.
  * - **`errno` belongs to each thread.** So a job gives its reason through its context.
- * - **Several threads may each have a run** at the same time. A job may start a run of its own
- *   too, and that multiplies the threads.
+ * - **Several threads may each have a run** at the same time. Each run asks for its memory on the
+ *   thread that calls it, so the allocator of the program has to allow that. An arena or a pool of
+ *   liballocator is for one thread at a time.
+ * - **A job may start a run of its own** too, and that multiplies the threads.
+ * - **The numbers of the workers belong to one run.** Each run has a worker 0, so each one needs
+ *   workspaces of its own.
  */
 
 #ifndef PARALLEL_H
@@ -38,8 +42,8 @@
  * @param size_t item
  *   The item, from 0 to the number of items minus 1. Each one comes once at most.
  * @param size_t worker
- *   The worker, from 0 to the number of workers minus 1. No two jobs have the same one at the
- *   same time. So a workspace for each worker needs no lock.
+ *   The worker, from 0 to the number of workers minus 1. No two jobs of one run have the same one
+ *   at the same time. So a workspace for each worker of the run needs no lock.
  *
  * @return int
  *   0 on success. Any other number is a failure, and no further item starts.
@@ -97,7 +101,7 @@ enum parallel_status {
   PARALLEL_FAILED,
 
   /**
-   * No job was started: the request is wrong, or there is no memory.
+   * No job was started: the request is wrong, or the system gives no memory or no lock.
    */
   PARALLEL_REFUSED,
 };
@@ -108,8 +112,9 @@ enum parallel_status {
 struct parallel_report {
 
   /**
-   * How many workers there were: fewer than the limit when there are fewer items, or when the
-   * system gave no more threads.
+   * How many workers were started: fewer than the limit when there are fewer items, or when the
+   * system gave no more threads. When the others are faster, a worker can come to its end without
+   * a single item.
    *
    * @var size_t worker_count.
    */
@@ -135,7 +140,7 @@ struct parallel_report {
  * Run a job once for each item, and wait until all workers have come to their end.
  *
  * When the system gives fewer threads than there may be, that is no failure: the workers that
- * there are do all the items.
+ * there are do all the items, and the log has a warning with their number.
  *
  * After a failure, each item below the one of the report is done, and went well. This is so for
  * every number of workers, for three reasons: the items start in their order, no further one
@@ -149,8 +154,8 @@ struct parallel_report {
  *
  * @return enum parallel_status
  *   How the run ended. PARALLEL_REFUSED when the request, its job or the place for the report
- *   is NULL, when the limit is 0 or more than PARALLEL_MOST_WORKERS, and when there is no
- *   memory for the workers. The log has the reason.
+ *   is NULL, when the limit is 0 or more than PARALLEL_MOST_WORKERS, and when the system gives no
+ *   memory for the workers or no lock for the items. The log has the reason.
  */
 enum parallel_status parallel_run(const struct parallel_request *request, struct parallel_report *report_out);
 

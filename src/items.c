@@ -7,8 +7,8 @@
 #include "items.h"
 
 /** {@inheritdoc} */
-int parallel_internal_items_start(struct parallel_items *items, size_t count) {
-  *items = (struct parallel_items){.count = count};
+int parallel_internal_items_start(struct parallel_items *items, size_t item_count) {
+  *items = (struct parallel_items){.item_count = item_count};
   int lock_status = mtx_init(&items->lock, mtx_plain);
   return (lock_status == thrd_success) ? 0 : 1;
 }
@@ -16,7 +16,7 @@ int parallel_internal_items_start(struct parallel_items *items, size_t count) {
 /** {@inheritdoc} */
 int parallel_internal_items_take(struct parallel_items *items, size_t *item_out) {
   (void)mtx_lock(&items->lock); // A lock that is there can't be refused.
-  int has_item = items->failed_status == 0 && items->next_item < items->count;
+  int has_item = items->failed_status == 0 && items->next_item < items->item_count;
   if (has_item != 0) {
     *item_out = items->next_item;
     items->next_item++;
