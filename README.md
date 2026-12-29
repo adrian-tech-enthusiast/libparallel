@@ -29,15 +29,15 @@ version of them. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.2.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.2.0) or later | gives the memory for the list of workers, and lets your program replace where it comes from |
-| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [2.0.1](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v2.0.1) or later | says why a run was refused, and when it goes on with fewer threads |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.2.3](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.2.3) or later | gives the memory for the list of workers, and lets your program replace where it comes from |
+| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [2.1.0](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v2.1.0) or later | says why a run was refused, and when it goes on with fewer threads |
 
 The build also needs this one, which is only a header. `.github/build.sh` fetches it. A program
 that uses libparallel doesn't need it:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.5.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.5.0) or later | gives the smaller one of the two numbers that limit the workers; liballocator is built with it too |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.8.1](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.8.1) or later | gives the smaller one of the two numbers that limit the workers; liballocator is built with it too |
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest), and
 `.github/build.sh` fetches it.
@@ -46,12 +46,12 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the [releases
 page](https://github.com/adrian-tech-enthusiast/libparallel/releases). After the first two
-libraries above, these commands install version 1.1.0:
+libraries above, these commands install version 1.2.0:
 
 1. Download the library and its header:
 
    ```bash
-   VERSION=v1.1.0
+   VERSION=v1.2.0
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so -o /usr/local/lib/libparallel.so
    sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libparallel/$VERSION/include/parallel.h -o /usr/local/include/parallel.h
    ```
