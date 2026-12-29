@@ -180,7 +180,8 @@ static int check_failure(const char *name, struct failing_run *run, size_t worke
   (void)snprintf(subject, sizeof(subject), "%zu workers, item %zu fails, %s", worker_limit, run->lowest_item, name);
   int failure_count = unit_test_report(subject, is_right != 0 && is_whole != 0 && report.worker_count == worker_limit, "the report has the lowest one, and each item below it was done once");
 
-  // Each worker but the one with the lowest item can have one item above it, and gets no second one.
+  // Each worker but the one with the lowest item can have one item above it, and gets no second
+  // one.
   int higher_count = atomic_load(&run->higher_count);
   return failure_count + unit_test_report(subject, higher_count < (int)worker_limit, "no further item starts");
 }
