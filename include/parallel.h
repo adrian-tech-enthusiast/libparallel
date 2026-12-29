@@ -78,7 +78,8 @@ struct parallel_request {
 
   /**
    * How many workers there may be, from 1 to PARALLEL_MOST_WORKERS. There are never more
-   * workers than items.
+   * workers than items. parallel_count_processors() gives a good number for work that only
+   * calculates.
    *
    * @var size_t worker_limit.
    */
@@ -158,5 +159,23 @@ struct parallel_report {
  *   memory for the workers or no lock for the items. The log has the reason.
  */
 enum parallel_status parallel_run(const struct parallel_request *request, struct parallel_report *report_out);
+
+/**
+ * Count the processors that this program may use: a number for the worker_limit of a run whose
+ * jobs only calculate.
+ *
+ * A program that was started with "taskset -c 0-3" gets 4, and not the number of the whole
+ * computer. It is the number of the calling thread, because the threads of its runs may use the
+ * same processors. A limit on the time, such as --cpus of Docker, doesn't count: the program still
+ * runs on all processors, for a part of the time.
+ *
+ * Linux says it in two files, /proc/thread-self/status and /sys/devices/system/cpu/online. Each
+ * call reads them again, so call it once and keep the number.
+ *
+ * @return size_t
+ *   The number, from 1 to PARALLEL_MOST_WORKERS. 1 when the system doesn't say it, as on every
+ *   system but Linux: the log has a warning then.
+ */
+size_t parallel_count_processors(void);
 
 #endif // PARALLEL_H

@@ -1,10 +1,10 @@
 /**
  * @file system_wrapper.h
- * @brief Let the system refuse a thread or a lock when a test asks for that, count both, and let
- *   threads wait for a failure.
+ * @brief Let the system refuse a thread or a lock when a test asks for that, count both, let
+ *   threads wait for a failure, and give other processors.
  *
- * TEST_WRAPS in library.conf sends each call of thrd_create(), mtx_init(), mtx_destroy() and
- * mtx_unlock() here.
+ * TEST_WRAPS in library.conf sends each call of thrd_create(), mtx_init(), mtx_destroy(),
+ * mtx_unlock() and fopen() here.
  *
  * A job that fails says so with announce_failure(), and then its worker keeps the failure under the
  * lock of the items. As soon as this worker gives the lock back, the failure is kept, and the
@@ -73,5 +73,20 @@ void hold_next_unlock(void);
  *   The number.
  */
 int count_open_locks(void);
+
+/**
+ * Let the two files that name the processors hold other texts.
+ *
+ * @param const char *status_text
+ *   The text of the file about the thread. NULL when there is no such file.
+ * @param const char *online_text
+ *   The text of the file with the processors that are switched on. NULL when there is no such file.
+ */
+void plan_processor_files(const char *status_text, const char *online_text);
+
+/**
+ * Let the two files be those of the system again.
+ */
+void leave_processor_files(void);
 
 #endif // SYSTEM_WRAPPER_H

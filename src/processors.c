@@ -1,0 +1,196 @@
+/**
+ * @file processors.c
+ * @brief Count the processors that a program may use.
+ *
+ * C11 has no function for it, but Linux writes what it takes into two files, which any program can
+ * read: the processors that a thread may use, and those that are switched on. The first list can
+ * name processors that the second one doesn't have, such as those that a virtual machine may get
+ * later. So only the ones in both count.
+ */
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <logger.h>
+#include <num.h>
+#include "../include/parallel.h"
+
+/**
+ * The most processors that Linux can be built for on a PC.
+ */
+#define MOST_PROCESSORS 8192
+
+/**
+ * The bits of a word.
+ */
+#define WORD_BITS 64
+
+/**
+ * The room for a line of the files. A longer list isn't understood.
+ */
+#define LINE_SIZE 4096
+
+/**
+ * Some of the processors.
+ */
+struct processor_set {
+
+  /**
+   * A bit for each processor, by its number: 1 when the set has it. The stack of a thread can be
+   * small, and a byte for each one would take 8 times as much of it.
+   *
+   * @var uint64_t words[MOST_PROCESSORS / WORD_BITS].
+   */
+  uint64_t words[MOST_PROCESSORS / WORD_BITS];
+};
+
+/**
+ * Tell whether a set has a processor.
+ *
+ * @param const struct processor_set *set
+ *   The set.
+ * @param size_t processor
+ *   The number of the processor, below MOST_PROCESSORS.
+ *
+ * @return int
+ *   1 when it has; otherwise 0.
+ */
+static int has_processor(const struct processor_set *set, size_t processor) {
+  uint64_t word = set->words[processor / WORD_BITS];
+  return ((word >> (processor % WORD_BITS)) & 1) == 1;
+}
+
+/**
+ * Read the number of a processor.
+ *
+ * @param const char *list
+ *   The list.
+ * @param size_t *place
+ *   Where the number begins. It gets the place behind the number.
+ *
+ * @return size_t
+ *   The number; MOST_PROCESSORS or more when there is none, or when it is too large.
+ */
+static size_t read_processor(const char *list, size_t *place) {
+  size_t start = *place;
+  size_t number = 0;
+  while (list[*place] >= '0' && list[*place] <= '9' && number < MOST_PROCESSORS) {
+    number = (number * 10) + (size_t)(list[*place] - '0');
+    (*place)++;
+  }
+  return (*place > start) ? number : MOST_PROCESSORS;
+}
+
+/**
+ * Add one entry of a list to a set: a processor, such as 5, or a range, such as 0-3.
+ *
+ * @param const char *list
+ *   The list.
+ * @param size_t *place
+ *   Where the entry begins. It gets the place behind the entry.
+ * @param struct processor_set *set
+ *   The set.
+ *
+ * @return int
+ *   0 on success; 1 when no such entry stands there.
+ */
+static int add_entry(const char *list, size_t *place, struct processor_set *set) {
+  size_t first = read_processor(list, place);
+  size_t last = first;
+  if (list[*place] == '-') {
+    (*place)++;
+    last = read_processor(list, place);
+  }
+  if (first > last || last >= MOST_PROCESSORS) {
+    return 1;
+  }
+  for (size_t i = first; i <= last; i++) {
+    set->words[i / WORD_BITS] |= UINT64_C(1) << (i % WORD_BITS);
+  }
+  return 0;
+}
+
+/**
+ * Add a list to a set, such as 0-3,8,10-11.
+ *
+ * @param const char *list
+ *   The list, with the end of its line. Without this end, a part of the list could be missing.
+ * @param struct processor_set *set
+ *   The set.
+ *
+ * @return int
+ *   0 on success; 1 when it is no such list.
+ */
+static int add_list(const char *list, struct processor_set *set) {
+  size_t place = 0;
+  int status = add_entry(list, &place, set);
+  while (status == 0 && list[place] == ',') {
+    place++;
+    status = add_entry(list, &place, set);
+  }
+  return (status == 0 && list[place] == '\n') ? 0 : 1;
+}
+
+/**
+ * Read a set from a file of the system.
+ *
+ * @param const char *path
+ *   The file.
+ * @param const char *label
+ *   What stands in front of the list, at the start of its line. With an empty label, the first line
+ *   is the list.
+ * @param struct processor_set *set
+ *   The set, which is empty.
+ *
+ * @return int
+ *   0 on success; 1 when the file isn't there, or has no such list.
+ */
+static int read_set(const char *path, const char *label, struct processor_set *set) {
+  FILE *stream = fopen(path, "r");
+  if (stream == NULL) {
+    return 1;
+  }
+  char line[LINE_SIZE];
+  size_t label_length = strlen(label);
+  const char *text = fgets(line, sizeof(line), stream);
+  while (text != NULL && strncmp(line, label, label_length) != 0) {
+    text = fgets(line, sizeof(line), stream);
+  }
+  int status = (text == NULL) ? 1 : add_list(&line[label_length], set);
+  (void)fclose(stream); // Nothing was written, so nothing can be lost.
+  return status;
+}
+
+/**
+ * Count the processors that are switched on, and that the calling thread may use.
+ *
+ * @return size_t
+ *   The number; 0 when the system doesn't say it.
+ */
+static size_t count_common_processors(void) {
+  struct processor_set allowed = {.words = {0}};
+  struct processor_set online = {.words = {0}};
+  if (read_set("/proc/thread-self/status", "Cpus_allowed_list:\t", &allowed) != 0) {
+    return 0;
+  }
+  if (read_set("/sys/devices/system/cpu/online", "", &online) != 0) {
+    return 0;
+  }
+  size_t count = 0;
+  for (size_t i = 0; i < MOST_PROCESSORS; i++) {
+    if (has_processor(&allowed, i) && has_processor(&online, i)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+/** {@inheritdoc} */
+size_t parallel_count_processors(void) {
+  size_t count = count_common_processors();
+  if (count == 0) {
+    logger_log(LOGGER_WARNING, "parallel", "parallel_count_processors() takes 1 for the number of processors: the system doesn't say it.");
+    return 1;
+  }
+  return num_smaller_size(count, PARALLEL_MOST_WORKERS);
+}
