@@ -1,6 +1,7 @@
 /**
  * @file failure_unit_tests.c
- * @brief The tests of the first failure: it is the same one for any number of workers.
+ * @brief The tests of the first failure: it is the same one for any number of workers, and no
+ *   further item starts after it.
  */
 
 #include <stdatomic.h>
@@ -8,6 +9,7 @@
 #include <test.h>
 #include "../include/parallel.h"
 #include "failure_unit_tests.h"
+#include "system_wrapper.h"
 
 /**
  * The items of a run.
@@ -25,45 +27,84 @@
 #define NAME_SIZE 100
 
 /**
- * A run in which several items fail.
+ * What happens in a run in which one item fails, and others above it.
+ */
+enum failure_order {
+
+  /**
+   * All of them fail at once, and nobody is held back.
+   */
+  FAILURE_ORDER_FREE,
+
+  /**
+   * The lowest one waits in its job, until the failure of a higher one is kept.
+   */
+  FAILURE_ORDER_HIGHER_FIRST,
+
+  /**
+   * The lowest one is held before its job starts, until the failure of a higher one is kept. It
+   * has to be item 0.
+   */
+  FAILURE_ORDER_LOWEST_HELD,
+
+  /**
+   * Only the lowest one fails. The higher ones wait in their jobs until this failure is kept.
+   */
+  FAILURE_ORDER_LOWEST_ALONE,
+};
+
+/**
+ * A run in which items fail.
  */
 struct failing_run {
 
   /**
-   * The lowest one of them. Its job returns 3.
+   * What happens in it.
    *
-   * @var size_t lower_item.
+   * @var enum failure_order order.
    */
-  size_t lower_item;
+  enum failure_order order;
 
   /**
-   * From this one on, each item fails. Their jobs return 4.
+   * The lowest item that fails. Its job returns 3.
    *
-   * @var size_t higher_item.
+   * @var size_t lowest_item.
    */
-  size_t higher_item;
+  size_t lowest_item;
 
   /**
-   * 1 when the lowest one waits until a higher one fails. This needs two workers.
+   * How many items above it were started.
    *
-   * @var int is_higher_first.
+   * @var atomic_int higher_count.
    */
-  int is_higher_first;
+  atomic_int higher_count;
 
   /**
-   * 1 as soon as a higher one fails.
-   *
-   * @var atomic_int has_higher_failed.
-   */
-  atomic_int has_higher_failed;
-
-  /**
-   * How often each item was done.
+   * How often each item below it was done.
    *
    * @var int done_counts[ITEM_COUNT].
    */
   int done_counts[ITEM_COUNT];
 };
+
+/**
+ * Do an item above the lowest one that fails.
+ *
+ * @param struct failing_run *run
+ *   The run.
+ *
+ * @return int
+ *   4, a failure. When only the lowest one fails, 0, and 6 when its failure was never kept.
+ */
+static int do_higher_item(struct failing_run *run) {
+  atomic_fetch_add(&run->higher_count, 1);
+  if (run->order != FAILURE_ORDER_LOWEST_ALONE) {
+    announce_failure();
+    return 4;
+  }
+  int is_kept = wait_for_failure();
+  return (is_kept != 0) ? 0 : 6;
+}
 
 /**
  * Do an item, or fail.
@@ -76,25 +117,22 @@ struct failing_run {
  *   Not used.
  *
  * @return int
- *   3 for the lowest item that fails, 4 for the higher ones, and otherwise 0; 5 when no higher one
- *   failed before the lowest one.
+ *   0 for the items below the lowest one that fails, and 3 for this one; 5 when it waited for a
+ *   higher one that never failed. do_higher_item() says what the others return.
  */
 static int do_or_fail(void *context, size_t item, size_t worker) {
   struct failing_run *run = context;
   (void)worker;
-  if (item >= run->higher_item) {
-    atomic_store(&run->has_higher_failed, 1);
-    return 4;
-  }
-  if (item != run->lower_item) {
+  if (item < run->lowest_item) {
     run->done_counts[item]++;
     return 0;
   }
-  if (run->is_higher_first == 0) {
-    return 3;
+  if (item > run->lowest_item) {
+    return do_higher_item(run);
   }
-  int has_higher_failed = unit_test_wait_for(&run->has_higher_failed, 1);
-  return (has_higher_failed != 0) ? 3 : 5;
+  int is_kept = (run->order == FAILURE_ORDER_HIGHER_FIRST) ? wait_for_failure() : 1;
+  announce_failure();
+  return (is_kept != 0) ? 3 : 5;
 }
 
 /**
@@ -107,7 +145,7 @@ static int do_or_fail(void *context, size_t item, size_t worker) {
  *   1 when it is so, otherwise 0.
  */
 static int is_each_done_once_below(const struct failing_run *run) {
-  for (size_t i = 0; i < run->lower_item; i++) {
+  for (size_t i = 0; i < run->lowest_item; i++) {
     if (run->done_counts[i] != 1) {
       return 0;
     }
@@ -116,47 +154,57 @@ static int is_each_done_once_below(const struct failing_run *run) {
 }
 
 /**
- * Let several items fail, and look at the report.
+ * Let items fail, and look at the report and at the items that were started.
  *
+ * @param const char *name
+ *   What happens in the run.
  * @param struct failing_run *run
  *   The run.
  * @param size_t worker_limit
  *   How many workers there may be.
  *
  * @return int
- *   0 when all is right, otherwise 1.
+ *   The number of tests that failed.
  */
-static int check_failure(struct failing_run *run, size_t worker_limit) {
+static int check_failure(const char *name, struct failing_run *run, size_t worker_limit) {
   struct parallel_report report = {.worker_count = 0};
   const struct parallel_request request = {.job = do_or_fail, .context = run, .item_count = ITEM_COUNT, .worker_limit = worker_limit};
+  forget_failures();
+  if (run->order == FAILURE_ORDER_LOWEST_HELD) {
+    hold_next_unlock();
+  }
   enum parallel_status status = parallel_run(&request, &report);
-  int is_right = status == PARALLEL_FAILED && report.failed_item == run->lower_item && report.failed_status == 3;
+  int is_right = status == PARALLEL_FAILED && report.failed_item == run->lowest_item && report.failed_status == 3;
   int is_whole = is_each_done_once_below(run);
   char subject[NAME_SIZE];
-  (void)snprintf(subject, sizeof(subject), "%zu workers, item %zu fails%s", worker_limit, run->lower_item, (run->is_higher_first != 0) ? " after a higher one" : "");
-  return unit_test_report(subject, is_right != 0 && is_whole != 0 && report.worker_count == worker_limit, "the report has the lowest one, and each item below it was done once");
+  (void)snprintf(subject, sizeof(subject), "%zu workers, item %zu fails, %s", worker_limit, run->lowest_item, name);
+  int failure_count = unit_test_report(subject, is_right != 0 && is_whole != 0 && report.worker_count == worker_limit, "the report has the lowest one, and each item below it was done once");
+
+  // Each worker but the one with the lowest item can have one item above it, and gets no second one.
+  int higher_count = atomic_load(&run->higher_count);
+  return failure_count + unit_test_report(subject, higher_count < (int)worker_limit, "no further item starts");
 }
 
 /**
- * Let items fail that nobody holds back.
+ * Let all items fail from one on, with nobody held back.
  *
  * @return int
  *   The number of tests that failed.
  */
 static int test_free_failures(void) {
-  static const size_t lower_items[] = {0, 1, 50, ITEM_COUNT - 2};
+  static const size_t lowest_items[] = {0, 1, 50, ITEM_COUNT - 2};
   int failure_count = 0;
-  for (size_t i = 0; i < sizeof(lower_items) / sizeof(lower_items[0]); i++) {
+  for (size_t i = 0; i < sizeof(lowest_items) / sizeof(lowest_items[0]); i++) {
     for (size_t worker_limit = 1; worker_limit <= MOST_WORKERS; worker_limit++) {
-      struct failing_run run = {.lower_item = lower_items[i], .higher_item = lower_items[i] + 1};
-      failure_count += check_failure(&run, worker_limit);
+      struct failing_run run = {.order = FAILURE_ORDER_FREE, .lowest_item = lowest_items[i]};
+      failure_count += check_failure("and so do all above it", &run, worker_limit);
     }
   }
   return failure_count;
 }
 
 /**
- * Let a higher item fail first.
+ * Let a higher item fail first: while the job of the lowest one runs, and before it starts.
  *
  * @return int
  *   The number of tests that failed.
@@ -164,23 +212,28 @@ static int test_free_failures(void) {
 static int test_higher_first(void) {
   int failure_count = 0;
   for (size_t worker_limit = 2; worker_limit <= MOST_WORKERS; worker_limit++) {
-    struct failing_run run = {.lower_item = 50, .higher_item = 51, .is_higher_first = 1};
-    failure_count += check_failure(&run, worker_limit);
+    struct failing_run started_run = {.order = FAILURE_ORDER_HIGHER_FIRST, .lowest_item = 50};
+    failure_count += check_failure("while a higher one has failed", &started_run, worker_limit);
+    struct failing_run held_run = {.order = FAILURE_ORDER_LOWEST_HELD, .lowest_item = 0};
+    failure_count += check_failure("and starts when a higher one has failed", &held_run, worker_limit);
   }
   return failure_count;
 }
 
 /**
- * Fail with one worker: no item behind the failure may start.
+ * Let one item fail alone. All others would go well, so only the failure keeps them from
+ * starting.
  *
  * @return int
  *   The number of tests that failed.
  */
 static int test_stop(void) {
-  struct failing_run run = {.lower_item = 40, .higher_item = 60};
-  int failure_count = check_failure(&run, 1);
-  int has_higher_failed = atomic_load(&run.has_higher_failed);
-  return failure_count + unit_test_report("a failed item", run.done_counts[41] == 0 && has_higher_failed == 0, "no further item starts");
+  int failure_count = 0;
+  for (size_t worker_limit = 1; worker_limit <= MOST_WORKERS; worker_limit++) {
+    struct failing_run run = {.order = FAILURE_ORDER_LOWEST_ALONE, .lowest_item = 50};
+    failure_count += check_failure("and no other one", &run, worker_limit);
+  }
+  return failure_count;
 }
 
 /**

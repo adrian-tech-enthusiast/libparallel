@@ -3,7 +3,10 @@
  * @brief The tests of the hand-out: the items in their order, and the lowest failure.
  *
  * They call the functions of items.c one after the other, without a thread. So they can choose
- * which of two items fails first, and a run can't.
+ * which of two items fails first.
+ *
+ * The lock in parallel_internal_items_fail() is guarded by the job `thread-sanitizer`: without
+ * it, the checks of the other jobs fail only now and then.
  */
 
 #include <stddef.h>

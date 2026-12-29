@@ -1,6 +1,7 @@
 /**
  * @file system_wrapper.c
- * @brief Let the system refuse a thread or a lock when a test asks for that, and count the locks.
+ * @brief Let the system refuse a thread or a lock when a test asks for that, count both, and let
+ *   threads wait for a failure.
  *
  * Several runs can start at the same time, so the numbers here are atomic.
  */
@@ -8,12 +9,18 @@
 #include <stdatomic.h>
 #include <stdint.h>
 #include <threads.h>
+#include <test.h>
 #include "system_wrapper.h"
 
 /**
  * How many threads the system still gives.
  */
 static atomic_size_t threads_left = SIZE_MAX;
+
+/**
+ * How many threads the library has asked for since the last take_thread_request_count().
+ */
+static atomic_int thread_request_count = 0;
 
 /**
  * 1 when the system refuses the next lock.
@@ -24,6 +31,21 @@ static atomic_int is_lock_refused = 0;
  * How many locks there are now.
  */
 static atomic_int open_lock_count = 0;
+
+/**
+ * 1 from announce_failure() until this thread gives a lock back.
+ */
+static _Thread_local int is_failure_announced = 0;
+
+/**
+ * 1 when a failure is kept.
+ */
+static atomic_int is_failure_kept = 0;
+
+/**
+ * 1 when the next thread that gives a lock back has to wait for a failure.
+ */
+static atomic_int is_next_unlock_held = 0;
 
 /**
  * Call the system's own thrd_create().
@@ -97,6 +119,28 @@ void __real_mtx_destroy(mtx_t *mutex);
  */
 void __wrap_mtx_destroy(mtx_t *mutex);
 
+/**
+ * Call the system's own mtx_unlock().
+ *
+ * @param mtx_t *mutex
+ *   The lock.
+ *
+ * @return int
+ *   thrd_success, or thrd_error.
+ */
+int __real_mtx_unlock(mtx_t *mutex);
+
+/**
+ * Let others take a lock. Then say that a failure is kept, or wait for one, when a test wants it.
+ *
+ * @param mtx_t *mutex
+ *   The lock.
+ *
+ * @return int
+ *   thrd_success, or thrd_error.
+ */
+int __wrap_mtx_unlock(mtx_t *mutex);
+
 /** {@inheritdoc} */
 void limit_threads(size_t count) {
   atomic_store(&threads_left, count);
@@ -105,6 +149,11 @@ void limit_threads(size_t count) {
 /** {@inheritdoc} */
 void lift_thread_limit(void) {
   atomic_store(&threads_left, SIZE_MAX);
+}
+
+/** {@inheritdoc} */
+int take_thread_request_count(void) {
+  return atomic_exchange(&thread_request_count, 0);
 }
 
 /** {@inheritdoc} */
@@ -118,7 +167,29 @@ int count_open_locks(void) {
 }
 
 /** {@inheritdoc} */
+void forget_failures(void) {
+  atomic_store(&is_failure_kept, 0);
+}
+
+/** {@inheritdoc} */
+void announce_failure(void) {
+  is_failure_announced = 1;
+}
+
+/** {@inheritdoc} */
+int wait_for_failure(void) {
+  return unit_test_wait_for(&is_failure_kept, 1);
+}
+
+/** {@inheritdoc} */
+void hold_next_unlock(void) {
+  atomic_store(&is_next_unlock_held, 1);
+}
+
+/** {@inheritdoc} */
 int __wrap_thrd_create(thrd_t *thread, thrd_start_t function, void *context) {
+  atomic_fetch_add(&thread_request_count, 1);
+
   // A test that limits the threads has one run, so nobody takes one between these two steps.
   size_t left_count = atomic_load(&threads_left);
   if (left_count == 0) {
@@ -142,4 +213,18 @@ int __wrap_mtx_init(mtx_t *mutex, int type) {
 void __wrap_mtx_destroy(mtx_t *mutex) {
   atomic_fetch_sub(&open_lock_count, 1);
   __real_mtx_destroy(mutex);
+}
+
+/** {@inheritdoc} */
+int __wrap_mtx_unlock(mtx_t *mutex) {
+  int status = __real_mtx_unlock(mutex);
+  if (is_failure_announced != 0) {
+    is_failure_announced = 0;
+    atomic_store(&is_failure_kept, 1);
+  }
+  int is_held = atomic_exchange(&is_next_unlock_held, 0);
+  if (is_held != 0) {
+    (void)wait_for_failure(); // Without a failure, the test sees that by itself.
+  }
+  return status;
 }

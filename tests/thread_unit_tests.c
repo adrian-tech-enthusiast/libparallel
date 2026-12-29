@@ -71,20 +71,21 @@ static int check_threads(size_t thread_count, size_t expected_workers, const cha
 }
 
 /**
- * Run with one worker on a system that gives no thread.
+ * Run with one worker, which is the calling thread.
  *
  * @return int
- *   0 when it is no matter, otherwise 1.
+ *   The number of tests that failed.
  */
 static int test_one_worker(void) {
   atomic_int count = 0;
   struct parallel_report report = {.worker_count = 0};
   const struct parallel_request request = {.job = count_items, .context = &count, .item_count = 100, .worker_limit = 1};
-  limit_threads(0);
+  (void)take_thread_request_count(); // Those of the tests before don't count.
   enum parallel_status status = parallel_run(&request, &report);
-  lift_thread_limit();
+  int request_count = take_thread_request_count();
   int done_count = atomic_load(&count);
-  return unit_test_report("one worker", status == PARALLEL_COMPLETE && report.worker_count == 1 && done_count == 100, "it needs no thread");
+  int failure_count = unit_test_report("one worker", status == PARALLEL_COMPLETE && report.worker_count == 1 && done_count == 100, "it does all the items");
+  return failure_count + unit_test_report("one worker", request_count == 0, "it asks for no thread");
 }
 
 /** {@inheritdoc} */
