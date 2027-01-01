@@ -170,7 +170,7 @@ static size_t test_no_calls(void) {
   enum parallel_status status = parallel_run(&request, NULL);
   size_t failure_count = unit_test_report("a run without items", "it has no call", status == PARALLEL_OK && run.last_count == 0 && run.mistake_count == 0);
   request.item_count = ITEM_COUNT;
-  request.worker_limit = 0;
+  request.worker_limit = PARALLEL_MOST_WORKERS + 1;
   status = parallel_run(&request, NULL);
   return failure_count + unit_test_report("a run that is refused", "it has no call", status == PARALLEL_BAD_ARGUMENT && run.last_count == 0 && run.mistake_count == 0);
 }

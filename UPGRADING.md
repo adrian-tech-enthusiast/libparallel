@@ -19,6 +19,10 @@ number of the worker would be read from a pointer.
 
 The compiler finds nothing here:
 
+- **A limit of 0 workers** was refused. It has the name `PARALLEL_ALL_PROCESSORS` now, and takes as
+  many workers as the program has processors. So a request without `.worker_limit` is right.
+- **`parallel_count_processors()` keeps its number.** It read the files of Linux at each call. Now
+  the first call reads them, and a program that changes its processors later sets a limit of its own.
 - **A run without a report** is no refusal any more. With `NULL` in the place of the report, the
   items are done, and you get only the status.
 - **The statuses have a header of their own,** `parallel_status_codes.h`. `parallel.h` includes it, so

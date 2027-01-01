@@ -192,9 +192,9 @@ static enum parallel_status check_request(const struct parallel_request *request
   if (mistake != NULL) {
     return refuse(PARALLEL_BAD_ARGUMENT, mistake);
   }
-  if (request->worker_limit == 0 || request->worker_limit > PARALLEL_MOST_WORKERS) {
+  if (request->worker_limit > PARALLEL_MOST_WORKERS) {
     char line[LINE_SIZE];
-    int length = snprintf(line, sizeof(line), "parallel_run() needs a limit of 1 to %d workers.", PARALLEL_MOST_WORKERS);
+    int length = snprintf(line, sizeof(line), "parallel_run() needs a limit of at most %d workers.", PARALLEL_MOST_WORKERS);
     logger_log_formatted(LOGGER_ERROR, "parallel", line, length);
     return PARALLEL_BAD_ARGUMENT;
   }
@@ -214,7 +214,8 @@ static enum parallel_status check_request(const struct parallel_request *request
  */
 static size_t count_most_workers(const struct parallel_request *request, size_t block_size) {
   size_t block_count = ((request->item_count - 1) / block_size) + 1; // The last one can be shorter.
-  return num_smaller_size(request->worker_limit, block_count);
+  size_t limit = (request->worker_limit == PARALLEL_ALL_PROCESSORS) ? parallel_count_processors() : request->worker_limit;
+  return num_smaller_size(limit, block_count);
 }
 
 /**
