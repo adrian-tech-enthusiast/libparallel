@@ -51,7 +51,7 @@ static size_t create_workspaces(const struct parallel_request *request, struct p
 
 /** {@inheritdoc} */
 enum parallel_status parallel_internal_workers_create(const struct parallel_request *request, struct parallel_items *items, size_t worker_count, struct parallel_worker **workers_out) {
-  struct parallel_worker *workers = allocator_allocate(worker_count, sizeof(struct parallel_worker));
+  struct parallel_worker *workers = allocator_allocate(worker_count, sizeof(*workers));
   if (workers == NULL) {
     logger_log(LOGGER_ERROR, "parallel", "parallel_run() has no memory for its workers.");
     return PARALLEL_NO_MEMORY;

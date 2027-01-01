@@ -96,7 +96,7 @@ static size_t test_one_worker(void) {
   atomic_int count = 0;
   struct parallel_report report = {.worker_count = 0};
   const struct parallel_request request = {.job = count_items, .context = &count, .item_count = 100, .worker_limit = 1};
-  (void)take_thread_request_count(); // Those of the tests before don't count.
+  forget_thread_requests();
   enum parallel_status status = parallel_run(&request, &report);
   int request_count = take_thread_request_count();
   int done_count = atomic_load(&count);
