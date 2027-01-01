@@ -38,7 +38,8 @@
 static atomic_size_t threads_left = SIZE_MAX;
 
 /**
- * How many threads the library has asked for since the last take_thread_request_count().
+ * How many threads the library has asked for since the last call of take_thread_request_count() or
+ * forget_thread_requests().
  */
 static atomic_int thread_request_count = 0;
 
@@ -213,6 +214,11 @@ void lift_thread_limit(void) {
 }
 
 /** {@inheritdoc} */
+void forget_thread_requests(void) {
+  atomic_store(&thread_request_count, 0);
+}
+
+/** {@inheritdoc} */
 int take_thread_request_count(void) {
   return atomic_exchange(&thread_request_count, 0);
 }
@@ -235,6 +241,13 @@ void forget_failures(void) {
 /** {@inheritdoc} */
 void announce_failure(void) {
   is_failure_announced = true;
+}
+
+/**
+ * Wait until a failure that was announced is kept, and not for ever.
+ */
+static void wait_for_failure(void) {
+  (void)unit_test_is_set(&is_failure_kept); // Without a failure, the test sees that by itself.
 }
 
 /** {@inheritdoc} */
@@ -285,7 +298,7 @@ int __wrap_mtx_unlock(mtx_t *mutex) {
   }
   bool is_held = atomic_exchange(&is_next_unlock_held, false);
   if (is_held) {
-    (void)is_failure_kept_in_time(); // Without a failure, the test sees that by itself.
+    wait_for_failure();
   }
   return status;
 }
