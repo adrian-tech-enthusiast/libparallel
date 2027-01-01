@@ -13,6 +13,8 @@ of items, and it calls the function once for each of them. Its threads are those
 - **Every core stays busy:** a worker that is ready takes the next item, so long and short items
   mix well.
 - **The same results for every number of workers,** as long as a job uses only its item.
+- **It says how far it is:** a function of yours hears after each item how many are done, with one
+  call at a time.
 - **The same failure too:** when several jobs fail, the report always names the lowest item, and
   each item below it is done.
 - **A workspace for each worker,** which needs no lock. Two functions of yours make it before the
@@ -77,7 +79,8 @@ repository, run `.github/build.sh`, and then `sudo .github/build.sh install`, wh
 ### Example: count in blocks
 
 Each item is a block of numbers, and each one has its own place for its result. So no job needs a
-lock, and the sum is the same for every number of workers.
+lock, and the sum is the same for every number of workers. After each quarter, the program says how
+far it is.
 
 ```c
 #include <stdbool.h>
@@ -103,6 +106,14 @@ static int count_primes(void *context, size_t item, void *workspace) {
   return 0;
 }
 
+// Print a line after each quarter of the blocks. There is one call at a time.
+static void show_progress(void *context, size_t done_count) {
+  (void)context;
+  if (done_count % (BLOCK_COUNT / 4) == 0) {
+    printf("%zu of %d blocks are done.\n", done_count, BLOCK_COUNT);
+  }
+}
+
 int main(void) {
   static int counts[BLOCK_COUNT];
   const struct parallel_request request = {
@@ -110,6 +121,7 @@ int main(void) {
     .context = counts,
     .item_count = BLOCK_COUNT,
     .worker_limit = parallel_count_processors(),
+    .item_done = show_progress,
   };
   enum parallel_status status = parallel_run(&request, NULL);
   if (status != PARALLEL_OK) {
@@ -130,6 +142,10 @@ int main(void) {
 It prints:
 
 ```text
+25 of 100 blocks are done.
+50 of 100 blocks are done.
+75 of 100 blocks are done.
+100 of 100 blocks are done.
 78498 primes below 1,000,000.
 ```
 
@@ -290,6 +306,9 @@ It prints:
   1, and the log has a warning.
 - **After a failure,** no further item starts, and the jobs that are running come to their end. Each
   item below `failed_item` is done, and went well. Of those above it, some can be done.
+- **To show the progress,** give a function in `.item_done`. It gets how many items are done: 1, 2,
+  3 and so on, with one call at a time. The calls come from different threads. The other workers
+  wait for it, so a function that takes long slows down the run.
 - **What several jobs share** while they run needs the atomic types of C11, or a lock. Their results
   can be read without one when `parallel_run()` has returned.
 - **The workspaces** are made one after the other before the first job, by the thread that calls
@@ -346,7 +365,8 @@ second one:
 | `parallel_job_function` | the type of your job |
 | `parallel_create_workspace_function` | the type of your function that makes a workspace |
 | `parallel_destroy_workspace_function` | the type of your function that frees it |
-| `struct parallel_request` | what to do: the job, its context, the number of items, how many workers there may be, and the two functions for their workspaces |
+| `parallel_done_function` | the type of your function that hears how many items are done |
+| `struct parallel_request` | what to do: the job, its context, the number of items, how many workers there may be, the two functions for their workspaces, and the one that hears how many items are done |
 | `struct parallel_report` | how it went: the number of workers, and the item that failed |
 | `enum parallel_status` | how the run ended |
 | `parallel_status_text()` | the sentence for a status |
@@ -363,7 +383,7 @@ stand alone:
 |---|---|
 | `parallel.c` | checks the request, starts the workers, waits for them, and writes the report |
 | `workers.c` | makes the list of the workers, each one with its workspace |
-| `items.c` | hands out the items in their order, and keeps the lowest one that failed |
+| `items.c` | hands out the items in their order, counts those that are done, and keeps the lowest one that failed |
 | `processors.c` | reads the two files of Linux, and counts the processors that both name |
 | `parallel_status_codes.c` | has the sentence for each status |
 

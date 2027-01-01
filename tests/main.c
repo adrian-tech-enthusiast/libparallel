@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <allocator_counter.h>
 #include <test.h>
+#include "done_unit_tests.h"
 #include "failure_unit_tests.h"
 #include "handout_unit_tests.h"
 #include "item_unit_tests.h"
@@ -44,6 +45,7 @@ int main(void) {
     {"the first failure", run_failure_unit_tests, NULL},
     {"the workers", run_worker_unit_tests, NULL},
     {"the workspaces", run_workspace_unit_tests, NULL},
+    {"the items that are done", run_done_unit_tests, NULL},
     {"fewer threads", run_thread_unit_tests, NULL},
     {"a refused run", run_refusal_unit_tests, NULL},
     {"the sentences of the statuses", run_status_unit_tests, NULL},

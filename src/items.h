@@ -24,7 +24,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <threads.h>
-#include "../include/parallel_status_codes.h"
+#include "../include/parallel.h"
 
 /**
  * The items of a run. All workers share them.
@@ -51,6 +51,13 @@ struct parallel_items {
    * @var size_t next_item.
    */
   size_t next_item;
+
+  /**
+   * How many items are done. Nobody counts them when the request has no function for it.
+   *
+   * @var size_t done_count.
+   */
+  size_t done_count;
 
   /**
    * The lowest item that failed. It counts only when failed_status isn't 0.
@@ -96,6 +103,19 @@ enum parallel_status parallel_internal_items_start(struct parallel_items *items,
  *   true when there is an item, otherwise false.
  */
 bool parallel_internal_items_take(struct parallel_items *items, size_t *item_out);
+
+/**
+ * Count an item that is done, and tell the caller how many there are, if the request asks for it.
+ *
+ * The call stands under the lock too. Otherwise a worker that has counted could be overtaken by
+ * another one, and the caller would get the higher number first.
+ *
+ * @param struct parallel_items *items
+ *   The items.
+ * @param const struct parallel_request *request
+ *   The request, with the function of the caller.
+ */
+void parallel_internal_items_finish(struct parallel_items *items, const struct parallel_request *request);
 
 /**
  * Keep a failure, unless a lower item has failed too.
