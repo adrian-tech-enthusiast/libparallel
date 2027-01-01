@@ -41,8 +41,9 @@ enum parallel_status {
   PARALLEL_JOB_FAILED = 1,
 
   /**
-   * The request is wrong: it is NULL or has no job, it has only one of the two functions for the
-   * workspaces, or its limit is 0 or more than PARALLEL_MOST_WORKERS.
+   * The request is wrong: it is NULL, it has no job or both, its block size doesn't fit to its
+   * job, it has only one of the two functions for the workspaces, or its limit is 0 or more than
+   * PARALLEL_MOST_WORKERS. The log says which one it is.
    */
   PARALLEL_BAD_ARGUMENT = 2,
 
