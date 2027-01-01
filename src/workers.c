@@ -18,15 +18,10 @@
  * @brief Make the list of the workers, each one with its workspace.
  */
 
-#include <stdio.h>
 #include <allocator.h>
 #include <logger.h>
+#include <logger_rule_exceptions.h>
 #include "workers.h"
-
-/**
- * The room for a line in the log.
- */
-#define LINE_SIZE 120
 
 /**
  * Make the workspaces, until one is missing.
@@ -67,9 +62,7 @@ enum parallel_status parallel_internal_workers_create(const struct parallel_requ
   size_t ready_count = create_workspaces(request, workers, worker_count);
   if (ready_count < worker_count) {
     parallel_internal_workers_destroy(workers, ready_count);
-    char line[LINE_SIZE];
-    int length = snprintf(line, sizeof(line), "parallel_run() got only %zu of %zu workspaces for its workers.", ready_count, worker_count);
-    logger_log_formatted(LOGGER_ERROR, "parallel", line, length);
+    logger_log_text(LOGGER_ERROR, "parallel", "parallel_run() got only %zu of %zu workspaces for its workers.", ready_count, worker_count);
     return PARALLEL_NO_WORKSPACE;
   }
   *workers_out = workers;

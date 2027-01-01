@@ -1,7 +1,9 @@
 # The libraries this one needs, in dependency order: name, tag, and public or private.
-# libnum is one header. src/parallel.c takes num_smaller_size() from it, and liballocator is
-# compiled with it, so a program needs nothing of it.
-libnum v1.9.0 public
-liballocator v3.3.0 public
-liblogger v2.2.0 public
+# libnum and libutf8 are only headers, so a program needs nothing of them. src/ takes
+# num_smaller_size() and num_divide_up() from libnum, and liballocator is compiled with it too.
+# liblogger is compiled with libutf8.
+libnum v2.0.0 public
+libutf8 v1.0.1 public
+liballocator v4.0.0 public
+liblogger v3.0.0 public
 libtest v4.0.0 public tests

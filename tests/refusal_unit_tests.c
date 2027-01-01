@@ -22,6 +22,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <allocator_counter.h>
+#include <allocator_counter_failures.h>
 #include <logger_recorder.h>
 #include <test.h>
 #include "../include/parallel.h"
@@ -88,16 +89,16 @@ static int fail_job(void *context, size_t item, void *workspace) {
  */
 static size_t check_refusal(const char *subject, const struct parallel_request *request, const int *job_count, enum parallel_status expected_status, const char *expected_log) {
   struct logger_recorder recorder;
-  int start_status = logger_recorder_start(&recorder);
+  enum logger_status start_status = logger_recorder_start(&recorder);
   struct parallel_report report = {.worker_count = 99, .failed_item = 99, .failed_status = 99};
   enum parallel_status status = parallel_run(request, &report);
   const char *log = logger_recorder_take(&recorder);
   size_t failure_count = unit_test_text(subject, log, expected_log);
-  int stop_status = logger_recorder_stop(&recorder);
+  enum logger_status stop_status = logger_recorder_stop(&recorder);
   bool is_empty = report.worker_count == 0 && report.failed_item == 0 && report.failed_status == 0;
   bool is_refused = status == expected_status && *job_count == 0 && is_empty;
   failure_count += unit_test_report(subject, "it is refused, no job starts, and the report has zeros", is_refused);
-  return failure_count + unit_test_report(subject, "the log was recorded", start_status == 0 && stop_status == 0);
+  return failure_count + unit_test_report(subject, "the log was recorded", start_status == LOGGER_OK && stop_status == LOGGER_OK);
 }
 
 /**
@@ -172,7 +173,7 @@ static size_t test_without_report(void) {
   int job_count = 0;
   struct parallel_request request = {.job = count_job, .context = &job_count, .item_count = 5, .worker_limit = 1};
   struct logger_recorder recorder;
-  int start_status = logger_recorder_start(&recorder);
+  enum logger_status start_status = logger_recorder_start(&recorder);
   enum parallel_status status = parallel_run(&request, NULL);
   const char *log = logger_recorder_take(&recorder);
   size_t failure_count = unit_test_text("a run without a report", log, "");
@@ -185,8 +186,8 @@ static size_t test_without_report(void) {
   log = logger_recorder_take(&recorder);
   failure_count += unit_test_text("a wrong request without a report", log, "ERROR parallel: parallel_run() needs a limit of at most 1024 workers.\n");
   failure_count += unit_test_report("a wrong request without a report", "it is refused", status == PARALLEL_BAD_ARGUMENT);
-  int stop_status = logger_recorder_stop(&recorder);
-  return failure_count + unit_test_report("the runs without a report", "the log was recorded", start_status == 0 && stop_status == 0);
+  enum logger_status stop_status = logger_recorder_stop(&recorder);
+  return failure_count + unit_test_report("the runs without a report", "the log was recorded", start_status == LOGGER_OK && stop_status == LOGGER_OK);
 }
 
 /**

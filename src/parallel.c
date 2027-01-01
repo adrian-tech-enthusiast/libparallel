@@ -18,18 +18,13 @@
  * @brief Run the workers: each one takes an item, does its job, and takes the next one.
  */
 
-#include <stdio.h>
 #include <threads.h>
 #include <logger.h>
+#include <logger_rule_exceptions.h>
 #include <num.h>
 #include "../include/parallel.h"
 #include "items.h"
 #include "workers.h"
-
-/**
- * The room for a line in the log.
- */
-#define LINE_SIZE 120
 
 /**
  * Do the job of one item, or of a block of them.
@@ -106,9 +101,7 @@ static size_t start_threads(struct parallel_worker *workers, size_t most_workers
  *   How many there may be.
  */
 static void warn_of_missing_threads(size_t worker_count, size_t most_workers) {
-  char line[LINE_SIZE];
-  int length = snprintf(line, sizeof(line), "parallel_run() goes on with %zu of %zu workers: the system gives no more threads.", worker_count, most_workers);
-  logger_log_formatted(LOGGER_WARNING, "parallel", line, length);
+  logger_log_text(LOGGER_WARNING, "parallel", "parallel_run() goes on with %zu of %zu workers: the system gives no more threads.", worker_count, most_workers);
 }
 
 /**
@@ -193,9 +186,7 @@ static enum parallel_status check_request(const struct parallel_request *request
     return refuse(PARALLEL_BAD_ARGUMENT, mistake);
   }
   if (request->worker_limit > PARALLEL_MOST_WORKERS) {
-    char line[LINE_SIZE];
-    int length = snprintf(line, sizeof(line), "parallel_run() needs a limit of at most %d workers.", PARALLEL_MOST_WORKERS);
-    logger_log_formatted(LOGGER_ERROR, "parallel", line, length);
+    logger_log_text(LOGGER_ERROR, "parallel", "parallel_run() needs a limit of at most %d workers.", PARALLEL_MOST_WORKERS);
     return PARALLEL_BAD_ARGUMENT;
   }
   return PARALLEL_OK;
@@ -213,7 +204,7 @@ static enum parallel_status check_request(const struct parallel_request *request
  *   The number, at least 1.
  */
 static size_t count_most_workers(const struct parallel_request *request, size_t block_size) {
-  size_t block_count = ((request->item_count - 1) / block_size) + 1; // The last one can be shorter.
+  size_t block_count = num_divide_up(request->item_count, block_size);
   size_t limit = (request->worker_limit == PARALLEL_ALL_PROCESSORS) ? parallel_count_processors() : request->worker_limit;
   return num_smaller_size(limit, block_count);
 }

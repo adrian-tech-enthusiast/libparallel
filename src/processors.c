@@ -115,10 +115,10 @@ static size_t read_processor(const char *list, size_t *place) {
  * @param struct processor_set *set
  *   The set.
  *
- * @return int
- *   0 on success; 1 when no such entry stands there.
+ * @return bool
+ *   true when there is such an entry, and it is in the set now; otherwise false.
  */
-static int add_entry(const char *list, size_t *place, struct processor_set *set) {
+static bool add_entry(const char *list, size_t *place, struct processor_set *set) {
   size_t first = read_processor(list, place);
   size_t last = first;
   if (list[*place] == '-') {
@@ -126,12 +126,12 @@ static int add_entry(const char *list, size_t *place, struct processor_set *set)
     last = read_processor(list, place);
   }
   if (first > last || last >= MOST_PROCESSORS) {
-    return 1;
+    return false;
   }
   for (size_t i = first; i <= last; i++) {
     set->words[i / WORD_BITS] |= UINT64_C(1) << (i % WORD_BITS);
   }
-  return 0;
+  return true;
 }
 
 /**
@@ -142,17 +142,17 @@ static int add_entry(const char *list, size_t *place, struct processor_set *set)
  * @param struct processor_set *set
  *   The set.
  *
- * @return int
- *   0 on success; 1 when it is no such list.
+ * @return bool
+ *   true when it is such a list, and all of it is in the set now; otherwise false.
  */
-static int add_list(const char *list, struct processor_set *set) {
+static bool add_list(const char *list, struct processor_set *set) {
   size_t place = 0;
-  int status = add_entry(list, &place, set);
-  while (status == 0 && list[place] == ',') {
+  bool is_understood = add_entry(list, &place, set);
+  while (is_understood && list[place] == ',') {
     place++;
-    status = add_entry(list, &place, set);
+    is_understood = add_entry(list, &place, set);
   }
-  return (status == 0 && list[place] == '\n') ? 0 : 1;
+  return is_understood && list[place] == '\n';
 }
 
 /**
@@ -166,13 +166,13 @@ static int add_list(const char *list, struct processor_set *set) {
  * @param struct processor_set *set
  *   The set, which is empty.
  *
- * @return int
- *   0 on success; 1 when the file isn't there, or has no such list.
+ * @return bool
+ *   true when the file has such a list, and all of it is in the set now; otherwise false.
  */
-static int read_set(const char *path, const char *label, struct processor_set *set) {
+static bool read_set(const char *path, const char *label, struct processor_set *set) {
   FILE *stream = fopen(path, "r");
   if (stream == NULL) {
-    return 1;
+    return false;
   }
   char line[LINE_SIZE];
   size_t label_length = strlen(label);
@@ -180,9 +180,9 @@ static int read_set(const char *path, const char *label, struct processor_set *s
   while (text != NULL && strncmp(line, label, label_length) != 0) {
     text = fgets(line, sizeof(line), stream);
   }
-  int status = (text == NULL) ? 1 : add_list(&line[label_length], set);
+  bool is_understood = text != NULL && add_list(&line[label_length], set);
   (void)fclose(stream); // Nothing was written, so nothing can be lost.
-  return status;
+  return is_understood;
 }
 
 /**
@@ -194,10 +194,8 @@ static int read_set(const char *path, const char *label, struct processor_set *s
 static size_t count_common_processors(void) {
   struct processor_set allowed = {.words = {0}};
   struct processor_set online = {.words = {0}};
-  if (read_set("/proc/thread-self/status", "Cpus_allowed_list:\t", &allowed) != 0) {
-    return 0;
-  }
-  if (read_set("/sys/devices/system/cpu/online", "", &online) != 0) {
+  bool is_understood = read_set("/proc/thread-self/status", "Cpus_allowed_list:\t", &allowed) && read_set("/sys/devices/system/cpu/online", "", &online);
+  if (!is_understood) {
     return 0;
   }
   size_t count = 0;

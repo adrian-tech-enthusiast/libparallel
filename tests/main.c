@@ -18,8 +18,7 @@
  * @brief The test program: it runs every group of tests.
  */
 
-#include <stdlib.h>
-#include <allocator_counter.h>
+#include <allocator_counter_groups.h>
 #include <test.h>
 #include "block_unit_tests.h"
 #include "done_unit_tests.h"
@@ -53,10 +52,5 @@ int main(void) {
     {"the sentences of the statuses", run_status_unit_tests, NULL},
     {"the number of processors", run_processor_unit_tests, NULL},
   };
-  struct allocator_counter *counter = allocator_counter_of_program();
-  int install_status = allocator_counter_install(counter);
-  if (install_status != 0) {
-    return EXIT_FAILURE;
-  }
-  return unit_test_run_counted_groups(groups, sizeof(groups) / sizeof(groups[0]), allocator_counter_blocks_of_context, counter);
+  return allocator_counter_run_groups(groups, sizeof(groups) / sizeof(groups[0]));
 }
