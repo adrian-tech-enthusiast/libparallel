@@ -3,7 +3,7 @@
 # num_smaller_size() and num_divide_up() from libnum, and liballocator is compiled with it too.
 # liblogger is compiled with libutf8.
 libnum v2.2.0 public
-libutf8 v1.0.2 public
-liballocator v4.2.0 public
-liblogger v3.0.0 public
-libtest v4.0.0 public tests
+libutf8 v1.1.0 public
+liballocator v4.2.1 public
+liblogger v3.0.1 public
+libtest v4.0.1 public tests

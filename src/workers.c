@@ -24,6 +24,25 @@
 #include "workers.h"
 
 /**
+ * Find the workspace of a worker in the list of the program.
+ *
+ * @param const struct parallel_request *request
+ *   The request with the list, if there is one.
+ * @param size_t worker
+ *   The number of the worker, from 0 on, which is smaller than the number of places.
+ *
+ * @return void*
+ *   Its place. NULL when the request has no list.
+ */
+static void* find_workspace(const struct parallel_request *request, size_t worker) {
+  if (request->workspaces == NULL) {
+    return NULL;
+  }
+  unsigned char *first_place = request->workspaces;
+  return first_place + (worker * request->workspace_size);
+}
+
+/**
  * Make the workspaces, until one is missing.
  *
  * @param const struct parallel_request *request
@@ -57,7 +76,7 @@ enum parallel_status parallel_internal_workers_create(const struct parallel_requ
     return PARALLEL_NO_MEMORY;
   }
   for (size_t i = 0; i < worker_count; i++) {
-    workers[i] = (struct parallel_worker){.request = request, .items = items};
+    workers[i] = (struct parallel_worker){.request = request, .items = items, .workspace = find_workspace(request, i)};
   }
   size_t ready_count = create_workspaces(request, workers, worker_count);
   if (ready_count < worker_count) {

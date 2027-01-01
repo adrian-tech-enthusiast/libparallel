@@ -19,8 +19,8 @@ are those of C11.
   call at a time.
 - **The same failure too:** when several jobs fail, the report always names the lowest item, and
   each item below it is done.
-- **A workspace for each worker,** which needs no lock. Two functions of yours make it before the
-  first job, and free it after the last one.
+- **A workspace for each worker,** which needs no lock. It is a place in a list of yours. Or two
+  functions of yours make it before the first job, and free it after the last one.
 - **It goes on with fewer threads** when the system gives no more, and with none at all. The log has
   a warning then.
 - **One worker starts no thread.** So you can look for a mistake in your job as in any other code.
@@ -35,8 +35,8 @@ version of them. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.2.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.2.0) or later | gives the memory for the list of workers, and lets your program replace where it comes from |
-| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [3.0.0](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v3.0.0) or later | says why a run was refused, and when it goes on with fewer threads |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.2.1](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.2.1) or later | gives the memory for the list of workers, and lets your program replace where it comes from |
+| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [3.0.1](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v3.0.1) or later | says why a run was refused, and when it goes on with fewer threads |
 
 The build also needs these two, which are only headers. `.github/build.sh` fetches them. A program
 that uses libparallel doesn't need them:
@@ -44,7 +44,7 @@ that uses libparallel doesn't need them:
 | Library | Version | What it does here |
 |---|---|---|
 | [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.2.0) or later | counts the blocks, and gives the smaller one of two numbers; liballocator is built with it too |
-| [libutf8](https://github.com/adrian-tech-enthusiast/libutf8#installation) | [1.0.2](https://github.com/adrian-tech-enthusiast/libutf8/releases/tag/v1.0.2) or later | liblogger is built with it |
+| [libutf8](https://github.com/adrian-tech-enthusiast/libutf8#installation) | [1.1.0](https://github.com/adrian-tech-enthusiast/libutf8/releases/tag/v1.1.0) or later | liblogger is built with it |
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest), and
 `.github/build.sh` fetches it.
@@ -53,14 +53,14 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the [releases
 page](https://github.com/adrian-tech-enthusiast/libparallel/releases). After the first two
-libraries above, these commands install version 2.0.1:
+libraries above, these commands install version 3.0.0:
 
 1. Download the library and its headers:
 
    ```bash
-   VERSION=v2.0.1
-   sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so.2 -o /usr/local/lib/libparallel.so.2
-   sudo ln -sf libparallel.so.2 /usr/local/lib/libparallel.so
+   VERSION=v3.0.0
+   sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so.3 -o /usr/local/lib/libparallel.so.3
+   sudo ln -sf libparallel.so.3 /usr/local/lib/libparallel.so
    for header in parallel parallel_status_codes; do
      sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libparallel/$VERSION/include/$header.h -o /usr/local/include/$header.h
    done
@@ -284,6 +284,76 @@ It prints:
 71 steps are the most common: 1467 numbers need them.
 ```
 
+### Example: a list of workspaces for several runs
+
+Each run looks at the next 10,000 numbers, until the program has found 10,000 primes. Each worker
+counts in its place of the array, and goes on with it in the next run. The library neither clears
+the places nor frees them.
+
+```c
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <parallel.h>
+
+#define WORKER_COUNT 4
+#define RUN_SIZE 10000
+#define WANTED_COUNT 10000
+
+// The primes that one worker has found in all runs.
+struct finds {
+  size_t count;
+};
+
+// Count a number when it is a prime.
+static int count_prime(void *context, size_t item, void *workspace) {
+  const size_t *first_number = context;
+  struct finds *own = workspace;
+  size_t number = *first_number + item;
+  bool is_prime = (number >= 2);
+  for (size_t i = 2; i * i <= number && is_prime; i++) {
+    is_prime = (number % i != 0);
+  }
+  own->count += is_prime ? 1 : 0;
+  return 0;
+}
+
+int main(void) {
+  struct finds finds[WORKER_COUNT] = {{0}};
+  size_t first_number = 0;
+  size_t sum = 0;
+  while (sum < WANTED_COUNT) {
+    const struct parallel_request request = {
+      .job = count_prime,
+      .context = &first_number,
+      .item_count = RUN_SIZE,
+      .workspaces = finds,
+      .workspace_size = sizeof(finds[0]),
+      .workspace_count = WORKER_COUNT,
+    };
+    enum parallel_status status = parallel_run(&request, NULL);
+    if (status != PARALLEL_OK) {
+      const char *reason = parallel_status_text(status);
+      fprintf(stderr, "Error: %s\n", reason);
+      return EXIT_FAILURE;
+    }
+    first_number += RUN_SIZE;
+    sum = 0;
+    for (size_t i = 0; i < WORKER_COUNT; i++) {
+      sum += finds[i].count;
+    }
+  }
+  printf("There are %zu primes below %zu.\n", sum, first_number);
+  return EXIT_SUCCESS;
+}
+```
+
+It prints:
+
+```text
+There are 10453 primes below 110000.
+```
+
 ### Good to know
 
 - **How a run ends:**
@@ -292,7 +362,7 @@ It prints:
   |---|---|
   | `PARALLEL_OK` | each item is done |
   | `PARALLEL_JOB_FAILED` | a job failed: `failed_item` and `failed_status` say which one, and what it returned |
-  | `PARALLEL_BAD_ARGUMENT` | the request is wrong: it has no job or both, a block size that doesn't fit to its job, only one of the two functions for the workspaces, or a limit of more than 1,024 workers |
+  | `PARALLEL_BAD_ARGUMENT` | the request is wrong: it has no job or both, a block size that doesn't fit to its job, only one of the two functions for the workspaces, a list of workspaces together with these functions or without its size and its count, or a limit of more than 1,024 workers |
   | `PARALLEL_NO_MEMORY` | there is no memory for the list of workers |
   | `PARALLEL_NO_WORKSPACE` | `.create_workspace` gave no workspace for one of the workers |
   | `PARALLEL_NO_LOCK` | the system gives no lock for the items |
@@ -322,11 +392,17 @@ It prints:
   run.
 - **What several jobs share** while they run needs the atomic types of C11, or a lock. Their results
   can be read without one when `parallel_run()` has returned.
-- **The workspaces** are made one after the other before the first job, by the thread that calls
-  `parallel_run()`. It frees them after the last job, also when one has failed. There are never more
-  than items or blocks: 3 items need 3 at most.
-- **To keep the workspaces for several runs,** make them yourself. `.create_workspace` hands out one
-  of them, and `.destroy_workspace` frees nothing.
+- **The workspaces of the two functions** are made one after the other before the first job, by the
+  thread that calls `parallel_run()`. It frees them after the last job, also when one has failed.
+  There are never more than items or blocks: 3 items need 3 at most.
+- **To keep the workspaces for several runs,** give the request a list of them: an array in
+  `.workspaces`, the bytes of one place in `.workspace_size`, and the number of places in
+  `.workspace_count`. Clear them before the first run, and free them yourself.
+- **A list can be shorter than the limit:** there are never more workers than places. So the list
+  alone says how many there may be, when you leave `.worker_limit` out.
+- **Write rarely into a small workspace,** such as once at the end of a job. A processor takes 64
+  bytes of memory at a time, so two workers that write again and again into places side by side slow
+  each other down: with 8 workers and places of 8 bytes, such a job took several times as long.
 - **A result must not depend on the worker:** which one gets which item is different each time. So
   the workspaces can add up whole numbers, but a sum of fractions could be rounded in another way.
 - **A job ends by returning,** and never with `thrd_exit()` or `longjmp()`.
@@ -378,7 +454,7 @@ second one:
 | `parallel_create_workspace_function` | the type of your function that makes a workspace |
 | `parallel_destroy_workspace_function` | the type of your function that frees it |
 | `parallel_done_function` | the type of your function that hears how many items are done |
-| `struct parallel_request` | what to do: the job, its context, the number of items, the size of a block, how many workers there may be, the two functions for their workspaces, and the one that hears how many items are done |
+| `struct parallel_request` | what to do: the job, its context, the number of items, the size of a block, how many workers there may be, the two functions for their workspaces or a list of them, and the one that hears how many items are done |
 | `struct parallel_report` | how it went: the number of workers, and the item that failed |
 | `enum parallel_status` | how the run ended |
 | `parallel_status_text()` | the sentence for a status |
