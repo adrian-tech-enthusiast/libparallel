@@ -46,7 +46,13 @@ void limit_threads(size_t count);
 void lift_thread_limit(void);
 
 /**
- * Give how many threads the library has asked for since the last call of this function.
+ * Count the threads that the library asks for from 0 again.
+ */
+void forget_thread_requests(void);
+
+/**
+ * Give how many threads the library has asked for since the last call of this function, or of
+ * forget_thread_requests().
  *
  * @return int
  *   The number, with the threads that were refused.

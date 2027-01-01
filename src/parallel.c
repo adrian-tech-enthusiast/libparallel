@@ -46,16 +46,12 @@ static int do_block(const struct parallel_worker *worker, const struct parallel_
 }
 
 /**
- * Do jobs until no item is left: what each worker runs.
+ * Do blocks of items until none is left. A failure is kept with the items.
  *
- * @param void *context
- *   The struct parallel_worker.
- *
- * @return int
- *   Always 0. A failure is kept with the items.
+ * @param const struct parallel_worker *worker
+ *   The worker that does them.
  */
-static int do_jobs(void *context) {
-  const struct parallel_worker *worker = context;
+static void do_all_blocks(const struct parallel_worker *worker) {
   const struct parallel_request *request = worker->request;
   struct parallel_block block = {.item_count = 0};
   while (parallel_internal_items_take(worker->items, &block)) {
@@ -66,6 +62,20 @@ static int do_jobs(void *context) {
       parallel_internal_items_fail(worker->items, block.first_item, status);
     }
   }
+}
+
+/**
+ * Do the work of one worker: what its thread starts with.
+ *
+ * @param void *context
+ *   The struct parallel_worker.
+ *
+ * @return int
+ *   Always 0. A failure is kept with the items.
+ */
+static int do_jobs(void *context) {
+  const struct parallel_worker *worker = context;
+  do_all_blocks(worker);
   return 0;
 }
 
@@ -120,7 +130,7 @@ static size_t run_workers(struct parallel_worker *workers, size_t most_workers) 
   if (worker_count < most_workers) {
     warn_of_missing_threads(worker_count, most_workers);
   }
-  (void)do_jobs(&workers[0]); // A failure is kept with the items.
+  do_all_blocks(&workers[0]);
   for (size_t i = 1; i < worker_count; i++) {
     (void)thrd_join(workers[i].thread, NULL); // The thread was started, and nobody else waits for it.
   }
