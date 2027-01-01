@@ -23,11 +23,13 @@
  */
 
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <threads.h>
-#include <test.h>
+#include <test_files.h>
+#include <test_threads.h>
 #include "system_wrapper.h"
 
 /**
@@ -41,9 +43,9 @@ static atomic_size_t threads_left = SIZE_MAX;
 static atomic_int thread_request_count = 0;
 
 /**
- * 1 when the system refuses the next lock.
+ * True when the system refuses the next lock.
  */
-static atomic_int is_lock_refused = 0;
+static atomic_bool is_lock_refused = false;
 
 /**
  * How many locks there are now.
@@ -51,24 +53,24 @@ static atomic_int is_lock_refused = 0;
 static atomic_int open_lock_count = 0;
 
 /**
- * 1 from announce_failure() until this thread gives a lock back.
+ * True from announce_failure() until this thread gives a lock back.
  */
-static _Thread_local int is_failure_announced = 0;
+static _Thread_local bool is_failure_announced = false;
 
 /**
- * 1 when a failure is kept.
+ * True when a failure is kept.
  */
-static atomic_int is_failure_kept = 0;
+static atomic_bool is_failure_kept = false;
 
 /**
- * 1 when the next thread that gives a lock back has to wait for a failure.
+ * True when the next thread that gives a lock back has to wait for a failure.
  */
-static atomic_int is_next_unlock_held = 0;
+static atomic_bool is_next_unlock_held = false;
 
 /**
- * 1 when the two files that name the processors are planned.
+ * True when the two files that name the processors are planned.
  */
-static int are_files_planned = 0;
+static bool are_files_planned = false;
 
 /**
  * The planned text of the file about the thread. NULL when it isn't there.
@@ -217,7 +219,7 @@ int take_thread_request_count(void) {
 
 /** {@inheritdoc} */
 void refuse_next_lock(void) {
-  atomic_store(&is_lock_refused, 1);
+  atomic_store(&is_lock_refused, true);
 }
 
 /** {@inheritdoc} */
@@ -227,22 +229,22 @@ int count_open_locks(void) {
 
 /** {@inheritdoc} */
 void forget_failures(void) {
-  atomic_store(&is_failure_kept, 0);
+  atomic_store(&is_failure_kept, false);
 }
 
 /** {@inheritdoc} */
 void announce_failure(void) {
-  is_failure_announced = 1;
+  is_failure_announced = true;
 }
 
 /** {@inheritdoc} */
-int wait_for_failure(void) {
-  return unit_test_wait_for(&is_failure_kept, 1);
+bool is_failure_kept_in_time(void) {
+  return unit_test_is_set(&is_failure_kept);
 }
 
 /** {@inheritdoc} */
 void hold_next_unlock(void) {
-  atomic_store(&is_next_unlock_held, 1);
+  atomic_store(&is_next_unlock_held, true);
 }
 
 /** {@inheritdoc} */
@@ -260,8 +262,8 @@ int __wrap_thrd_create(thrd_t *thread, thrd_start_t function, void *context) {
 
 /** {@inheritdoc} */
 int __wrap_mtx_init(mtx_t *mutex, int type) {
-  int was_refused = atomic_exchange(&is_lock_refused, 0);
-  if (was_refused != 0) {
+  bool was_refused = atomic_exchange(&is_lock_refused, false);
+  if (was_refused) {
     return thrd_error;
   }
   atomic_fetch_add(&open_lock_count, 1);
@@ -277,32 +279,32 @@ void __wrap_mtx_destroy(mtx_t *mutex) {
 /** {@inheritdoc} */
 int __wrap_mtx_unlock(mtx_t *mutex) {
   int status = __real_mtx_unlock(mutex);
-  if (is_failure_announced != 0) {
-    is_failure_announced = 0;
-    atomic_store(&is_failure_kept, 1);
+  if (is_failure_announced) {
+    is_failure_announced = false;
+    atomic_store(&is_failure_kept, true);
   }
-  int is_held = atomic_exchange(&is_next_unlock_held, 0);
-  if (is_held != 0) {
-    (void)wait_for_failure(); // Without a failure, the test sees that by itself.
+  bool is_held = atomic_exchange(&is_next_unlock_held, false);
+  if (is_held) {
+    (void)is_failure_kept_in_time(); // Without a failure, the test sees that by itself.
   }
   return status;
 }
 
 /** {@inheritdoc} */
 void plan_processor_files(const char *status_text, const char *online_text) {
-  are_files_planned = 1;
+  are_files_planned = true;
   planned_status = status_text;
   planned_online = online_text;
 }
 
 /** {@inheritdoc} */
 void leave_processor_files(void) {
-  are_files_planned = 0;
+  are_files_planned = false;
 }
 
 /** {@inheritdoc} */
 FILE* __wrap_fopen(const char *path, const char *mode) {
-  if (are_files_planned == 0) {
+  if (!are_files_planned) {
     return __real_fopen(path, mode);
   }
 
@@ -317,6 +319,5 @@ FILE* __wrap_fopen(const char *path, const char *mode) {
   if (text == NULL) {
     return NULL;
   }
-  size_t length = strlen(text);
-  return unit_test_open_text(text, length);
+  return unit_test_open_text(text);
 }

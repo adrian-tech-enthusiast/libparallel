@@ -5,21 +5,27 @@
 | ![C11](.github/language.svg) | [![coverage](.github/coverage.svg)](https://github.com/adrian-tech-enthusiast/libparallel/actions/workflows/unit-tests.yml) |
 
 A C library to run one job for many items on several threads. You give it a function and the number
-of items, and it calls the function once for each of them. Its threads are those of C11.
+of items, and it calls the function once for each of them, or for each block of them. Its threads
+are those of C11.
 
 ## Features
 
 - **One function:** no pool to create, no queue to fill, and nothing to clean up.
 - **Every core stays busy:** a worker that is ready takes the next item, so long and short items
   mix well.
+- **Small items come in blocks:** a job can take many of them at once, and the library cuts them.
 - **The same results for every number of workers,** as long as a job uses only its item.
+- **It says how far it is:** a function of yours hears after each item how many are done, with one
+  call at a time.
 - **The same failure too:** when several jobs fail, the report always names the lowest item, and
   each item below it is done.
-- **A number for each worker,** so each one can have a workspace of its own without a lock.
+- **A workspace for each worker,** which needs no lock. Two functions of yours make it before the
+  first job, and free it after the last one.
 - **It goes on with fewer threads** when the system gives no more, and with none at all. The log has
   a warning then.
 - **One worker starts no thread.** So you can look for a mistake in your job as in any other code.
-- **It counts the processors** that your program may use, also when it was started with `taskset`.
+- **It takes all processors** that your program may use, when you set no limit. It counts them right
+  also when the program was started with `taskset`.
 
 ## Requirements
 
@@ -29,15 +35,16 @@ version of them. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.3.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.3.0) or later | gives the memory for the list of workers, and lets your program replace where it comes from |
-| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v2.2.0) or later | says why a run was refused, and when it goes on with fewer threads |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.0.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.0.0) or later | gives the memory for the list of workers, and lets your program replace where it comes from |
+| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [3.0.0](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v3.0.0) or later | says why a run was refused, and when it goes on with fewer threads |
 
-The build also needs this one, which is only a header. `.github/build.sh` fetches it. A program
-that uses libparallel doesn't need it:
+The build also needs these two, which are only headers. `.github/build.sh` fetches them. A program
+that uses libparallel doesn't need them:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.9.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.9.0) or later | gives the smaller one of the two numbers that limit the workers; liballocator is built with it too |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.0.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.0.0) or later | counts the blocks, and gives the smaller one of two numbers; liballocator is built with it too |
+| [libutf8](https://github.com/adrian-tech-enthusiast/libutf8#installation) | [1.0.1](https://github.com/adrian-tech-enthusiast/libutf8/releases/tag/v1.0.1) or later | liblogger is built with it |
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest), and
 `.github/build.sh` fetches it.
@@ -46,14 +53,17 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the [releases
 page](https://github.com/adrian-tech-enthusiast/libparallel/releases). After the first two
-libraries above, these commands install version 1.3.0:
+libraries above, these commands install version 2.0.0:
 
-1. Download the library and its header:
+1. Download the library and its headers:
 
    ```bash
-   VERSION=v1.3.0
-   sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so -o /usr/local/lib/libparallel.so
-   sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libparallel/$VERSION/include/parallel.h -o /usr/local/include/parallel.h
+   VERSION=v2.0.0
+   sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so.2 -o /usr/local/lib/libparallel.so.2
+   sudo ln -sf libparallel.so.2 /usr/local/lib/libparallel.so
+   for header in parallel parallel_status_codes; do
+     sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libparallel/$VERSION/include/$header.h -o /usr/local/include/$header.h
+   done
    ```
 
 2. Tell the system where it is. The second command prints the path when it is found:
@@ -72,48 +82,60 @@ repository, run `.github/build.sh`, and then `sudo .github/build.sh install`, wh
 
 ### Example: count in blocks
 
-Each item is a block of numbers, and each one has its own place for its result. So no job needs a
-lock, and the sum is the same for every number of workers.
+To look at one number takes less than a microsecond, so each job takes a block of them. Each block
+has its own place for its result. So no job needs a lock, and the sum is the same for every number
+of workers. After each quarter, the program says how far it is.
 
 ```c
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <parallel.h>
 
-#define BLOCK_COUNT 100
+#define NUMBER_COUNT 1000000
 #define BLOCK_SIZE 10000
 
-// Count the primes of one block of numbers. Each item has its own place in the array.
-static int count_primes(void *context, size_t item, size_t worker) {
+// Count the primes of one block of numbers. Each block has its own place in the array.
+static int count_primes(void *context, size_t first_item, size_t item_count, void *workspace) {
   int *counts = context;
-  (void)worker;
-  size_t start = item * BLOCK_SIZE;
-  for (size_t number = start; number < start + BLOCK_SIZE; number++) {
-    int is_prime = (number >= 2);
-    for (size_t i = 2; i * i <= number && is_prime != 0; i++) {
+  (void)workspace;
+  for (size_t number = first_item; number < first_item + item_count; number++) {
+    bool is_prime = (number >= 2);
+    for (size_t i = 2; i * i <= number && is_prime; i++) {
       is_prime = (number % i != 0);
     }
-    counts[item] += is_prime;
+    counts[first_item / BLOCK_SIZE] += is_prime ? 1 : 0;
   }
   return 0;
 }
 
+// Print a line after each quarter of the numbers. There is one call at a time.
+static void show_progress(void *context, size_t done_count) {
+  (void)context;
+  if (done_count % (NUMBER_COUNT / 4) == 0) {
+    printf("%zu of %d numbers are done.\n", done_count, NUMBER_COUNT);
+  }
+}
+
 int main(void) {
-  static int counts[BLOCK_COUNT];
+  static int counts[NUMBER_COUNT / BLOCK_SIZE];
   const struct parallel_request request = {
-    .job = count_primes,
+    .block_job = count_primes,
+    .block_size = BLOCK_SIZE,
     .context = counts,
-    .item_count = BLOCK_COUNT,
-    .worker_limit = parallel_count_processors(),
+    .item_count = NUMBER_COUNT,
+    .worker_limit = PARALLEL_ALL_PROCESSORS,
+    .item_done = show_progress,
   };
-  struct parallel_report report;
-  if (parallel_run(&request, &report) != PARALLEL_COMPLETE) {
-    fprintf(stderr, "Error: the primes were not counted.\n");
+  enum parallel_status status = parallel_run(&request, NULL);
+  if (status != PARALLEL_OK) {
+    const char *reason = parallel_status_text(status);
+    fprintf(stderr, "Error: %s\n", reason);
     return EXIT_FAILURE;
   }
 
   int sum = 0;
-  for (size_t i = 0; i < BLOCK_COUNT; i++) {
+  for (size_t i = 0; i < NUMBER_COUNT / BLOCK_SIZE; i++) {
     sum += counts[i];
   }
   printf("%d primes below 1,000,000.\n", sum);
@@ -124,6 +146,10 @@ int main(void) {
 It prints:
 
 ```text
+250000 of 1000000 numbers are done.
+500000 of 1000000 numbers are done.
+750000 of 1000000 numbers are done.
+1000000 of 1000000 numbers are done.
 78498 primes below 1,000,000.
 ```
 
@@ -140,9 +166,9 @@ names text 2 each time, also when another worker is ready with text 4 before.
 #define TEXT_COUNT 6
 
 // Fail with 1 when a text is empty, and with 2 when it is no whole number.
-static int check_text(void *context, size_t item, size_t worker) {
+static int check_text(void *context, size_t item, void *workspace) {
   const char *const *texts = context;
-  (void)worker;
+  (void)workspace;
   char *end = NULL;
   (void)strtol(texts[item], &end, 10);
   if (end == texts[item]) {
@@ -161,10 +187,10 @@ int main(void) {
   };
   struct parallel_report report;
   enum parallel_status status = parallel_run(&request, &report);
-  if (status == PARALLEL_FAILED) {
+  if (status == PARALLEL_JOB_FAILED) {
     printf("Text %zu is wrong, for the reason %d.\n", report.failed_item, report.failed_status);
   }
-  return (status == PARALLEL_REFUSED) ? EXIT_FAILURE : EXIT_SUCCESS;
+  return (status == PARALLEL_OK || status == PARALLEL_JOB_FAILED) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 ```
 
@@ -174,31 +200,135 @@ It prints:
 Text 2 is wrong, for the reason 2.
 ```
 
+### Example: a workspace for each worker
+
+How many steps does a number need to come to 1, when an even one is halved, and an odd one is
+multiplied by 3 and gets 1 more? Each worker counts in an array of its own, without a lock. At the
+end, these arrays are added up one after the other.
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <parallel.h>
+
+#define NUMBER_COUNT 100000
+#define STEP_LIMIT 400
+
+// How many numbers need how many steps.
+struct step_counts {
+  size_t counts[STEP_LIMIT];
+};
+
+// Make the counts of one worker.
+static void* create_counts(void *context) {
+  (void)context;
+  return calloc(1, sizeof(struct step_counts));
+}
+
+// Add the counts of one worker to those of the program.
+static void destroy_counts(void *context, void *workspace) {
+  struct step_counts *all = context;
+  struct step_counts *own = workspace;
+  for (size_t i = 0; i < STEP_LIMIT; i++) {
+    all->counts[i] += own->counts[i];
+  }
+  free(own);
+}
+
+// Count the steps of one number. Fail when they are too many for the array.
+static int count_steps(void *context, size_t item, void *workspace) {
+  struct step_counts *own = workspace;
+  (void)context;
+  size_t number = item + 1;
+  size_t step_count = 0;
+  while (number != 1 && step_count < STEP_LIMIT) {
+    number = (number % 2 == 0) ? number / 2 : (3 * number) + 1;
+    step_count++;
+  }
+  if (step_count == STEP_LIMIT) {
+    return 1;
+  }
+  own->counts[step_count]++;
+  return 0;
+}
+
+int main(void) {
+  static struct step_counts all;
+  const struct parallel_request request = {
+    .job = count_steps,
+    .context = &all,
+    .item_count = NUMBER_COUNT,
+    .worker_limit = 4,
+    .create_workspace = create_counts,
+    .destroy_workspace = destroy_counts,
+  };
+  enum parallel_status status = parallel_run(&request, NULL);
+  if (status != PARALLEL_OK) {
+    const char *reason = parallel_status_text(status);
+    fprintf(stderr, "Error: %s\n", reason);
+    return EXIT_FAILURE;
+  }
+
+  size_t best = 0;
+  for (size_t i = 1; i < STEP_LIMIT; i++) {
+    best = (all.counts[i] > all.counts[best]) ? i : best;
+  }
+  printf("%zu steps are the most common: %zu numbers need them.\n", best, all.counts[best]);
+  return EXIT_SUCCESS;
+}
+```
+
+It prints:
+
+```text
+71 steps are the most common: 1467 numbers need them.
+```
+
 ### Good to know
 
 - **How a run ends:**
 
   | Status | What it means |
   |---|---|
-  | `PARALLEL_COMPLETE` | each item is done |
-  | `PARALLEL_FAILED` | a job failed: `failed_item` and `failed_status` say which one, and what it returned |
-  | `PARALLEL_REFUSED` | no job was started: the request is wrong, or the system gives no memory or no lock. The log says why, and all numbers of the report are 0 |
+  | `PARALLEL_OK` | each item is done |
+  | `PARALLEL_JOB_FAILED` | a job failed: `failed_item` and `failed_status` say which one, and what it returned |
+  | `PARALLEL_BAD_ARGUMENT` | the request is wrong: it has no job or both, a block size that doesn't fit to its job, only one of the two functions for the workspaces, or a limit of more than 1,024 workers |
+  | `PARALLEL_NO_MEMORY` | there is no memory for the list of workers |
+  | `PARALLEL_NO_WORKSPACE` | `.create_workspace` gave no workspace for one of the workers |
+  | `PARALLEL_NO_LOCK` | the system gives no lock for the items |
 
-- **How many workers?** For work that only calculates, take `parallel_count_processors()`. It is
-  the number of processors that your program may use, and at most 1,024: a program that was started
-  with `taskset -c 0-3` gets 4. A limit on the time, such as `--cpus` of Docker, doesn't count.
+  After the last four, no job was started, the log says why, and all numbers of the report are 0.
+  `parallel_status_text()` gives a sentence for each status.
+- **The report may be left out:** with `NULL` in its place, you get only the status.
+
+- **How many workers?** For work that only calculates, leave `.worker_limit` out, or write
+  `PARALLEL_ALL_PROCESSORS`. Then there are as many workers as processors that your program may use,
+  and at most 1,024: a program that was started with `taskset -c 0-3` gets 4. A limit on the time,
+  such as `--cpus` of Docker, doesn't count.
+- **The processors are counted once,** at the first run that asks for them. A program that changes
+  its processors later, such as with `sched_setaffinity()`, sets a limit of its own.
 - **Where this number comes from:** C11 has no function for it, so the library reads two files of
   Linux. `/proc/thread-self/status` has the processors that the thread may use, and
   `/sys/devices/system/cpu/online` has those that are switched on. On another system the number is
   1, and the log has a warning.
 - **After a failure,** no further item starts, and the jobs that are running come to their end. Each
   item below `failed_item` is done, and went well. Of those above it, some can be done.
+- **For small items, take blocks:** `.block_job` and `.block_size` stand in the place of `.job`. A
+  block job gets its first item and how many there are. The last block has what is left. When a
+  block fails, `failed_item` is its first item.
+- **To show the progress,** give a function in `.item_done`. It gets how many items are done: 1, 2,
+  3 and so on, or the whole block more each time. There is one call at a time. The calls come from
+  different threads. The other workers wait for it, so a function that takes long slows down the
+  run.
 - **What several jobs share** while they run needs the atomic types of C11, or a lock. Their results
   can be read without one when `parallel_run()` has returned.
-- **A workspace for each worker:** make as many as `worker_limit`, and take the one with the number
-  in `worker`. No two jobs of one run have the same number at the same time. Each run has a worker
-  0, so two runs at the same time need workspaces of their own.
-- **A result must not depend on `worker`:** which worker gets which item is different each time.
+- **The workspaces** are made one after the other before the first job, by the thread that calls
+  `parallel_run()`. It frees them after the last job, also when one has failed. There are never more
+  than items or blocks: 3 items need 3 at most.
+- **To keep the workspaces for several runs,** make them yourself. `.create_workspace` hands out one
+  of them, and `.destroy_workspace` frees nothing.
+- **A result must not depend on the worker:** which one gets which item is different each time. So
+  the workspaces can add up whole numbers, but a sum of fractions could be rounded in another way.
 - **A job ends by returning,** and never with `thrd_exit()` or `longjmp()`.
 - **A large array belongs in a workspace:** the stack of a thread can be small.
 - **`errno` belongs to each thread.** A job that fails keeps its reason in the context.
@@ -216,7 +346,7 @@ Text 2 is wrong, for the reason 2.
   | 16 | 0.23 ms |
 
   So a run is worth it when its items take some milliseconds together. When a single item takes less
-  than a microsecond, put many of them into one.
+  than a microsecond, let each job do a block of them.
 
 ### Compiling
 
@@ -235,34 +365,48 @@ gcc -o my_program my_program.c libparallel.a liblogger.a liballocator.a
 
 ## API
 
-Everything is described in [`include/parallel.h`](include/parallel.h):
+[`include/parallel.h`](include/parallel.h) describes everything but the statuses, which stand in
+[`include/parallel_status_codes.h`](include/parallel_status_codes.h). The first one includes the
+second one:
 
 | Name | What it is |
 |---|---|
-| `parallel_run()` | runs a job once for each item, and waits for the end |
-| `parallel_count_processors()` | counts the processors that the program may use |
-| `parallel_job_function` | the type of your job |
-| `struct parallel_request` | what to do: the job, its context, the number of items, and how many workers there may be |
+| `parallel_run()` | runs a job once for each item or block of items, and waits for the end |
+| `parallel_count_processors()` | counts the processors that the program may use, and keeps the number |
+| `parallel_job_function` | the type of your job for one item |
+| `parallel_block_job_function` | the type of your job for a block of items |
+| `parallel_create_workspace_function` | the type of your function that makes a workspace |
+| `parallel_destroy_workspace_function` | the type of your function that frees it |
+| `parallel_done_function` | the type of your function that hears how many items are done |
+| `struct parallel_request` | what to do: the job, its context, the number of items, the size of a block, how many workers there may be, the two functions for their workspaces, and the one that hears how many items are done |
 | `struct parallel_report` | how it went: the number of workers, and the item that failed |
 | `enum parallel_status` | how the run ended |
+| `parallel_status_text()` | the sentence for a status |
 | `PARALLEL_MOST_WORKERS` | the most workers of a run, 1,024 |
+| `PARALLEL_ALL_PROCESSORS` | the limit for as many workers as processors, 0 |
+
+[UPGRADING.md](UPGRADING.md) says what a program has to change for each new major version.
 
 ## How it is built
 
-Three files in `src/` share the work. `parallel.c` calls `items.c`, and `processors.c` stands alone:
+Five files in `src/` share the work. `parallel.c` calls `items.c`, `workers.c` and `processors.c`,
+and the last one stands alone:
 
 | File | What it does |
 |---|---|
 | `parallel.c` | checks the request, starts the workers, waits for them, and writes the report |
-| `items.c` | hands out the items in their order, and keeps the lowest one that failed |
+| `workers.c` | makes the list of the workers, each one with its workspace |
+| `items.c` | hands out the items in their order, counts those that are done, and keeps the lowest one that failed |
 | `processors.c` | reads the two files of Linux, and counts the processors that both name |
+| `parallel_status_codes.c` | has the sentence for each status |
 
 So this happens in `parallel_run()` with 100 items and 4 workers: `parallel.c` looks at the
-request, makes the list of the workers, and starts three threads. The calling thread is worker 0,
-and works too. Each worker asks `items.c` for an item, calls your job with it, and comes back for
-the next one. When a job fails, `items.c` keeps the item, and has none for anybody after that. When
-all workers are done, `parallel.c` takes the failure from `items.c`, if there is one, and the run is
-over.
+request, gets the list of the four workers from `workers.c`, and starts three threads. The calling
+thread is the first worker, and works too. Each worker asks `items.c` for an item, calls your job
+with it, and comes back for the next one. With a block job, it asks for the next block. When a job
+fails, `items.c` keeps the item, and has none for anybody after that. When all workers are done,
+`parallel.c` takes the failure from `items.c`, if there is one. Then `workers.c` gives the
+workspaces back, and the run is over.
 
 An item is taken under a lock, which also asks for a failure. Without it, a worker could have item 5
 in its hand, and leave it out because item 6 has just failed. The report would then name item 6,

@@ -18,32 +18,39 @@
  * @brief Run a job for each of many items, on several threads.
  *
  * The items are numbered from 0, and the workers take them in this order. The calling thread
- * is worker 0 and works too, so one worker needs no thread. What a job calculates depends on
- * its item alone, and never on its worker: then the results are the same for every number of
+ * works too, so one worker needs no thread. What a job calculates depends on its item alone, and
+ * never on what its workspace had before: then the results are the same for every number of
  * workers.
  *
- * - **The results** go where the context says, such as into an array with a place for each
+ * - The results go where the context says, such as into an array with a place for each
  *   item. They can be read without a lock when parallel_run() has returned.
- * - **What several jobs share** while they run needs the atomic types of C11, or a lock.
- * - **`errno` belongs to each thread.** So a job gives its reason through its context.
- * - **Several threads may each have a run** at the same time. Each run asks for its memory on the
+ * - What several jobs share while they run needs the atomic types of C11, or a lock.
+ * - errno belongs to each thread. So a job gives its reason through its context.
+ * - Several threads may each have a run at the same time. Each run asks for its memory on the
  *   thread that calls it, so the allocator of the program has to allow that. An arena or a pool of
  *   liballocator is for one thread at a time.
- * - **A job may start a run of its own** too, and that multiplies the threads.
- * - **The numbers of the workers belong to one run.** Each run has a worker 0, so each one needs
- *   workspaces of its own.
+ * - A job may start a run of its own too, and that multiplies the threads.
+ * - What a worker needs for itself, such as a large array, is its workspace. The run makes one for
+ *   each worker with a function of the request, and gives them back with another one.
  */
 
 #ifndef PARALLEL_H
 #define PARALLEL_H
 
 #include <stddef.h>
+#include "parallel_status_codes.h"
 
 /**
  * The most workers that a run may ask for. A larger number is a mistake, such as a
  * subtraction that went below 0.
  */
 #define PARALLEL_MOST_WORKERS 1024
+
+/**
+ * The limit for as many workers as parallel_count_processors() says. It is 0, so a request that
+ * leaves its limit out has it too. That changes no result, and only the time.
+ */
+#define PARALLEL_ALL_PROCESSORS 0
 
 /**
  * Do the work of one item. Several workers call this function at the same time.
@@ -56,14 +63,87 @@
  *   The context of the request. All workers share it.
  * @param size_t item
  *   The item, from 0 to the number of items minus 1. Each one comes once at most.
- * @param size_t worker
- *   The worker, from 0 to the number of workers minus 1. No two jobs of one run have the same one
- *   at the same time. So a workspace for each worker of the run needs no lock.
+ * @param void *workspace
+ *   The workspace of this worker. No two jobs have the same one at the same time, so it needs no
+ *   lock. It has what the job before left in it. NULL when the request makes none.
  *
  * @return int
  *   0 on success. Any other number is a failure, and no further item starts.
  */
-typedef int (*parallel_job_function)(void *context, size_t item, size_t worker);
+typedef int (*parallel_job_function)(void *context, size_t item, void *workspace);
+
+/**
+ * Do the work of several items that follow each other. It is for items that are so small that
+ * asking for each one would take longer than its work.
+ *
+ * What the comment of parallel_job_function says is true here too.
+ *
+ * @param void *context
+ *   The context of the request. All workers share it.
+ * @param size_t first_item
+ *   The first item. It is a multiple of the block size.
+ * @param size_t item_count
+ *   How many items there are, at least 1. This is the block size, but for the last block, which has
+ *   what is left.
+ * @param void *workspace
+ *   The workspace of this worker. NULL when the request makes none.
+ *
+ * @return int
+ *   0 on success. Any other number is a failure of the whole block, and no further one starts.
+ */
+typedef int (*parallel_block_job_function)(void *context, size_t first_item, size_t item_count, void *workspace);
+
+/**
+ * Make the workspace of one worker.
+ *
+ * It is called once for each worker, one after the other, before the first job. All calls come
+ * from the thread that called parallel_run(), so the function needs no lock, and may take its
+ * memory from an arena.
+ *
+ * A program that keeps its workspaces for several runs hands out one of them here, and frees
+ * nothing in the other function.
+ *
+ * @param void *context
+ *   The context of the request.
+ *
+ * @return void*
+ *   The workspace. NULL when there is none: then no job starts, and those that were made go to the
+ *   other function.
+ */
+typedef void* (*parallel_create_workspace_function)(void *context);
+
+/**
+ * Take the workspace of one worker back, and free it.
+ *
+ * It is called once for each workspace, after the last job, and also when a job has failed. The
+ * one that was made last comes first. All calls come from the thread that called parallel_run(), so
+ * this is the place to add up what the workers have counted. Which items a worker had is different
+ * each time. That changes no sum of whole numbers, but one of fractions can be rounded in another
+ * way.
+ *
+ * @param void *context
+ *   The context of the request.
+ * @param void *workspace
+ *   The workspace, which is never NULL.
+ */
+typedef void (*parallel_destroy_workspace_function)(void *context, void *workspace);
+
+/**
+ * Hear how many items are done, such as to show the progress.
+ *
+ * There is one call at a time, also when several workers are ready at once. So the function needs
+ * no lock for what it alone uses, and the numbers come in their order. The calls come from
+ * different threads, and each one is made by the worker that has just done an item. The others
+ * wait for it, so a function that takes long slows down the run.
+ *
+ * @param void *context
+ *   The context of the request.
+ * @param size_t done_count
+ *   How many items are done: 1 at the first call, and 1 more at each further one. With blocks, it
+ *   is the whole block more each time. An item or a block that failed is not counted, and has no
+ *   call.
+ */
+typedef void (*parallel_done_function)(void *context, size_t done_count);
 
 /**
  * What a run has to do.
@@ -71,14 +151,14 @@ typedef int (*parallel_job_function)(void *context, size_t item, size_t worker);
 struct parallel_request {
 
   /**
-   * The job.
+   * The job for one item. NULL when there is a block job: a request has one of the two.
    *
    * @var parallel_job_function job.
    */
   parallel_job_function job;
 
   /**
-   * What each job gets. It may be NULL.
+   * What each function of the request gets. It may be NULL.
    *
    * @var void *context.
    */
@@ -92,34 +172,48 @@ struct parallel_request {
   size_t item_count;
 
   /**
-   * How many workers there may be, from 1 to PARALLEL_MOST_WORKERS. There are never more
-   * workers than items. parallel_count_processors() gives a good number for work that only
-   * calculates.
+   * How many workers there may be, from 1 to PARALLEL_MOST_WORKERS, or PARALLEL_ALL_PROCESSORS,
+   * which is a good number for work that only calculates. There are never more workers than items,
+   * or than blocks.
    *
    * @var size_t worker_limit.
    */
   size_t worker_limit;
-};
-
-/**
- * How a run ended.
- */
-enum parallel_status {
 
   /**
-   * Each item is done.
+   * Makes the workspace of a worker. NULL when the jobs need none.
+   *
+   * @var parallel_create_workspace_function create_workspace.
    */
-  PARALLEL_COMPLETE,
+  parallel_create_workspace_function create_workspace;
 
   /**
-   * A job failed. The jobs that were running have come to their end.
+   * Takes a workspace back. A request has both functions or none.
+   *
+   * @var parallel_destroy_workspace_function destroy_workspace.
    */
-  PARALLEL_FAILED,
+  parallel_destroy_workspace_function destroy_workspace;
 
   /**
-   * No job was started: the request is wrong, or the system gives no memory or no lock.
+   * Hears how many items are done. NULL when nobody wants to know.
+   *
+   * @var parallel_done_function item_done.
    */
-  PARALLEL_REFUSED,
+  parallel_done_function item_done;
+
+  /**
+   * The job for a block of items. NULL when there is a job for one item.
+   *
+   * @var parallel_block_job_function block_job.
+   */
+  parallel_block_job_function block_job;
+
+  /**
+   * How many items a block has: at least 1 with a block job, and 0 without one.
+   *
+   * @var size_t block_size.
+   */
+  size_t block_size;
 };
 
 /**
@@ -137,15 +231,15 @@ struct parallel_report {
   size_t worker_count;
 
   /**
-   * After PARALLEL_FAILED, the lowest item whose job failed. It is the same for every number
-   * of workers, and each item below it is done.
+   * After PARALLEL_JOB_FAILED, the lowest item whose job failed, or the first item of the lowest
+   * block. It is the same for every number of workers, and each item below it is done.
    *
    * @var size_t failed_item.
    */
   size_t failed_item;
 
   /**
-   * What the job of this item returned. 0 when none failed.
+   * What the job of this item or block returned. 0 when none failed.
    *
    * @var int failed_status.
    */
@@ -153,7 +247,8 @@ struct parallel_report {
 };
 
 /**
- * Run a job once for each item, and wait until all workers have come to their end.
+ * Run a job once for each item or for each block of items, and wait until all workers have come to
+ * their end.
  *
  * When the system gives fewer threads than there may be, that is no failure: the workers that
  * there are do all the items, and the log has a warning with their number.
@@ -166,26 +261,28 @@ struct parallel_report {
  * @param const struct parallel_request *request
  *   What to do.
  * @param struct parallel_report *report_out
- *   Receives the report, however the run ends. After PARALLEL_REFUSED, all its numbers are 0.
+ *   Receives the report, however the run ends. When no job was started, all its numbers are 0.
+ *   It may be NULL, for a caller who needs only the status.
  *
  * @return enum parallel_status
- *   How the run ended. PARALLEL_REFUSED when the request, its job or the place for the report
- *   is NULL, when the limit is 0 or more than PARALLEL_MOST_WORKERS, and when the system gives no
- *   memory for the workers or no lock for the items. The log has the reason.
+ *   How the run ended: PARALLEL_OK, PARALLEL_JOB_FAILED, PARALLEL_BAD_ARGUMENT,
+ *   PARALLEL_NO_MEMORY, PARALLEL_NO_WORKSPACE or PARALLEL_NO_LOCK. After the last four, the log
+ *   has the reason.
  */
 enum parallel_status parallel_run(const struct parallel_request *request, struct parallel_report *report_out);
 
 /**
- * Count the processors that this program may use: a number for the worker_limit of a run whose
- * jobs only calculate.
+ * Count the processors that this program may use. This is the number of workers that
+ * PARALLEL_ALL_PROCESSORS stands for.
  *
  * A program that was started with "taskset -c 0-3" gets 4, and not the number of the whole
- * computer. It is the number of the calling thread, because the threads of its runs may use the
- * same processors. A limit on the time, such as --cpus of Docker, doesn't count: the program still
+ * computer. A limit on the time, such as --cpus of Docker, doesn't count: the program still
  * runs on all processors, for a part of the time.
  *
- * Linux says it in two files, /proc/thread-self/status and /sys/devices/system/cpu/online. Each
- * call reads them again, so call it once and keep the number.
+ * Linux says it in two files, /proc/thread-self/status and /sys/devices/system/cpu/online. The
+ * first call reads them, and each further one gives the same number. So it is the number of the
+ * thread that asked first. A program that changes the processors of a thread later, such as with
+ * sched_setaffinity(), gives its runs a limit of its own.
  *
  * @return size_t
  *   The number, from 1 to PARALLEL_MOST_WORKERS. 1 when the system doesn't say it, as on every

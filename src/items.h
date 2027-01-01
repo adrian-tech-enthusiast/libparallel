@@ -21,8 +21,30 @@
 #ifndef ITEMS_H
 #define ITEMS_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <threads.h>
+#include "../include/parallel.h"
+
+/**
+ * Items that follow each other, for one job.
+ */
+struct parallel_block {
+
+  /**
+   * The first one.
+   *
+   * @var size_t first_item.
+   */
+  size_t first_item;
+
+  /**
+   * How many there are. 1 when the request has a job for one item.
+   *
+   * @var size_t item_count.
+   */
+  size_t item_count;
+};
 
 /**
  * The items of a run. All workers share them.
@@ -44,6 +66,13 @@ struct parallel_items {
   size_t item_count;
 
   /**
+   * How many of them a worker takes at once.
+   *
+   * @var size_t block_size.
+   */
+  size_t block_size;
+
+  /**
    * The next item that nobody has taken.
    *
    * @var size_t next_item.
@@ -51,7 +80,15 @@ struct parallel_items {
   size_t next_item;
 
   /**
-   * The lowest item that failed. It counts only when failed_status isn't 0.
+   * How many items are done. Nobody counts them when the request has no function for it.
+   *
+   * @var size_t done_count.
+   */
+  size_t done_count;
+
+  /**
+   * The lowest item that failed, or the first one of its block. It counts only when failed_status
+   * isn't 0.
    *
    * @var size_t failed_item.
    */
@@ -72,27 +109,45 @@ struct parallel_items {
  *   The items. parallel_internal_items_end() gives their lock back.
  * @param size_t item_count
  *   How many there are.
+ * @param size_t block_size
+ *   How many of them a worker takes at once, at least 1.
  *
- * @return int
- *   0 on success; 1 when the system gives no lock.
+ * @return enum parallel_status
+ *   PARALLEL_OK, or PARALLEL_NO_LOCK when the system gives no lock. There is nothing to give back
+ *   then.
  */
-int parallel_internal_items_start(struct parallel_items *items, size_t item_count);
+enum parallel_status parallel_internal_items_start(struct parallel_items *items, size_t item_count, size_t block_size);
 
 /**
- * Take the next item. After a failure, there is none.
+ * Take the next items. After a failure, there are none.
  *
  * Both are asked under one lock. Otherwise a worker could hold an item that it hasn't started,
  * and leave it out because a higher one has just failed. The report would name the higher one.
  *
  * @param struct parallel_items *items
  *   The items.
- * @param size_t *item_out
- *   Receives the item, when there is one.
+ * @param struct parallel_block *block_out
+ *   Receives the items, when there are some. The last block can be shorter than the others.
  *
- * @return int
- *   1 when there is an item, otherwise 0.
+ * @return bool
+ *   true when there is at least one item, otherwise false.
  */
-int parallel_internal_items_take(struct parallel_items *items, size_t *item_out);
+bool parallel_internal_items_take(struct parallel_items *items, struct parallel_block *block_out);
+
+/**
+ * Count items that are done, and tell the caller how many there are, if the request asks for it.
+ *
+ * The call stands under the lock too. Otherwise a worker that has counted could be overtaken by
+ * another one, and the caller would get the higher number first.
+ *
+ * @param struct parallel_items *items
+ *   The items.
+ * @param const struct parallel_request *request
+ *   The request, with the function of the caller.
+ * @param size_t item_count
+ *   How many items the job has done.
+ */
+void parallel_internal_items_finish(struct parallel_items *items, const struct parallel_request *request, size_t item_count);
 
 /**
  * Keep a failure, unless a lower item has failed too.
@@ -100,7 +155,7 @@ int parallel_internal_items_take(struct parallel_items *items, size_t *item_out)
  * @param struct parallel_items *items
  *   The items.
  * @param size_t item
- *   The item that failed.
+ *   The item that failed, or the first one of its block.
  * @param int status
  *   What its job returned, which isn't 0.
  */
