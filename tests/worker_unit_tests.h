@@ -15,7 +15,7 @@
 
 /**
  * @file worker_unit_tests.h
- * @brief The tests of a worker's number: no two jobs have the same one at once.
+ * @brief The tests of the workers: each one has a workspace and a thread of its own.
  */
 
 #ifndef WORKER_UNIT_TESTS_H

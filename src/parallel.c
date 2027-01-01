@@ -20,11 +20,11 @@
 
 #include <stdio.h>
 #include <threads.h>
-#include <allocator.h>
 #include <logger.h>
 #include <num.h>
 #include "../include/parallel.h"
 #include "items.h"
+#include "workers.h"
 
 /**
  * The room for a line in the log.
@@ -32,54 +32,20 @@
 #define LINE_SIZE 120
 
 /**
- * What one worker knows.
- */
-struct worker {
-
-  /**
-   * The job and its context.
-   *
-   * @var const struct parallel_request *request.
-   */
-  const struct parallel_request *request;
-
-  /**
-   * Where it takes its items from.
-   *
-   * @var struct parallel_items *items.
-   */
-  struct parallel_items *items;
-
-  /**
-   * Its number.
-   *
-   * @var size_t number.
-   */
-  size_t number;
-
-  /**
-   * Its thread. Worker 0 has none: it is the caller's.
-   *
-   * @var thrd_t thread.
-   */
-  thrd_t thread;
-};
-
-/**
  * Do jobs until no item is left: what each worker runs.
  *
  * @param void *context
- *   The struct worker.
+ *   The struct parallel_worker.
  *
  * @return int
  *   Always 0. A failure is kept with the items.
  */
 static int do_jobs(void *context) {
-  const struct worker *worker = context;
+  const struct parallel_worker *worker = context;
   const struct parallel_request *request = worker->request;
   size_t item = 0;
   while (parallel_internal_items_take(worker->items, &item)) {
-    int status = request->job(request->context, item, worker->number);
+    int status = request->job(request->context, item, worker->workspace);
     if (status != 0) {
       parallel_internal_items_fail(worker->items, item, status);
     }
@@ -90,7 +56,7 @@ static int do_jobs(void *context) {
 /**
  * Start a thread for each worker but the first, until the system gives no more.
  *
- * @param struct worker *workers
+ * @param struct parallel_worker *workers
  *   The workers.
  * @param size_t most_workers
  *   How many there may be, at least 1.
@@ -98,11 +64,11 @@ static int do_jobs(void *context) {
  * @return size_t
  *   How many there are, with the first one.
  */
-static size_t start_threads(struct worker *workers, size_t most_workers) {
+static size_t start_threads(struct parallel_worker *workers, size_t most_workers) {
   size_t started_count = 1;
   int status = thrd_success;
   while (started_count < most_workers && status == thrd_success) {
-    struct worker *worker = &workers[started_count];
+    struct parallel_worker *worker = &workers[started_count];
     status = thrd_create(&worker->thread, do_jobs, worker);
     started_count += (status == thrd_success) ? 1 : 0;
   }
@@ -127,7 +93,7 @@ static void warn_of_missing_threads(size_t worker_count, size_t most_workers) {
 /**
  * Let the workers do all the items, and wait for them.
  *
- * @param struct worker *workers
+ * @param struct parallel_worker *workers
  *   The workers.
  * @param size_t most_workers
  *   How many there may be, at least 1.
@@ -135,7 +101,7 @@ static void warn_of_missing_threads(size_t worker_count, size_t most_workers) {
  * @return size_t
  *   How many there were.
  */
-static size_t run_workers(struct worker *workers, size_t most_workers) {
+static size_t run_workers(struct parallel_worker *workers, size_t most_workers) {
   size_t worker_count = start_threads(workers, most_workers);
   if (worker_count < most_workers) {
     warn_of_missing_threads(worker_count, most_workers);
@@ -145,30 +111,6 @@ static size_t run_workers(struct worker *workers, size_t most_workers) {
     (void)thrd_join(workers[i].thread, NULL); // The thread was started, and nobody else waits for it.
   }
   return worker_count;
-}
-
-/**
- * Make the list of the workers.
- *
- * @param const struct parallel_request *request
- *   What they do.
- * @param struct parallel_items *items
- *   Their items.
- * @param size_t most_workers
- *   How many there may be, at least 1.
- *
- * @return struct worker*
- *   The list, which the caller frees with allocator_free(). NULL when there is no memory.
- */
-static struct worker* create_workers(const struct parallel_request *request, struct parallel_items *items, size_t most_workers) {
-  struct worker *workers = allocator_allocate(most_workers, sizeof(struct worker));
-  if (workers == NULL) {
-    return NULL;
-  }
-  for (size_t i = 0; i < most_workers; i++) {
-    workers[i] = (struct worker){.request = request, .items = items, .number = i};
-  }
-  return workers;
 }
 
 /**
@@ -200,6 +142,9 @@ static enum parallel_status check_request(const struct parallel_request *request
   if (request == NULL || request->job == NULL) {
     return refuse(PARALLEL_BAD_ARGUMENT, "parallel_run() needs a request with a job.");
   }
+  if ((request->create_workspace == NULL) != (request->destroy_workspace == NULL)) {
+    return refuse(PARALLEL_BAD_ARGUMENT, "parallel_run() needs both functions for the workspaces, or none.");
+  }
   if (request->worker_limit == 0 || request->worker_limit > PARALLEL_MOST_WORKERS) {
     char line[LINE_SIZE];
     int length = snprintf(line, sizeof(line), "parallel_run() needs a limit of 1 to %d workers.", PARALLEL_MOST_WORKERS);
@@ -223,18 +168,19 @@ static enum parallel_status check_request(const struct parallel_request *request
 static enum parallel_status run_items(const struct parallel_request *request, struct parallel_report *report_out) {
   size_t most_workers = num_smaller_size(request->worker_limit, request->item_count);
   struct parallel_items items;
-  enum parallel_status items_status = parallel_internal_items_start(&items, request->item_count);
-  if (items_status != PARALLEL_OK) {
-    return refuse(items_status, "parallel_run() got no lock from the system.");
+  enum parallel_status status = parallel_internal_items_start(&items, request->item_count);
+  if (status != PARALLEL_OK) {
+    return refuse(status, "parallel_run() got no lock from the system.");
   }
-  struct worker *workers = create_workers(request, &items, most_workers);
-  if (workers == NULL) {
+  struct parallel_worker *workers = NULL;
+  status = parallel_internal_workers_create(request, &items, most_workers, &workers);
+  if (status != PARALLEL_OK) {
     parallel_internal_items_end(&items);
-    return refuse(PARALLEL_NO_MEMORY, "parallel_run() has no memory for its workers.");
+    return status;
   }
   size_t worker_count = run_workers(workers, most_workers);
   *report_out = (struct parallel_report){.worker_count = worker_count, .failed_item = items.failed_item, .failed_status = items.failed_status};
-  allocator_free(workers);
+  parallel_internal_workers_destroy(workers, most_workers);
   parallel_internal_items_end(&items);
   return (report_out->failed_status == 0) ? PARALLEL_OK : PARALLEL_JOB_FAILED;
 }

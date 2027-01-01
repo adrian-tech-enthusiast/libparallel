@@ -28,9 +28,11 @@ const char* parallel_status_text(enum parallel_status status) {
     case PARALLEL_JOB_FAILED:
       return "A job failed, and no further item was started.";
     case PARALLEL_BAD_ARGUMENT:
-      return "The request is wrong: it has no job, or its limit of workers is 0 or too large.";
+      return "The request is wrong: a function is missing, or its limit of workers is 0 or too large.";
     case PARALLEL_NO_MEMORY:
       return "There is no memory for the workers, so no job was started.";
+    case PARALLEL_NO_WORKSPACE:
+      return "There is no workspace for one of the workers, so no job was started.";
     case PARALLEL_NO_LOCK:
       return "The system gives no lock for the items, so no job was started.";
     default:

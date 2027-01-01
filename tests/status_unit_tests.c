@@ -55,8 +55,9 @@ size_t run_status_unit_tests(void) {
   static const struct status_case cases[] = {
     {"the sentence of PARALLEL_OK", PARALLEL_OK, "Each item is done."},
     {"the sentence of PARALLEL_JOB_FAILED", PARALLEL_JOB_FAILED, "A job failed, and no further item was started."},
-    {"the sentence of PARALLEL_BAD_ARGUMENT", PARALLEL_BAD_ARGUMENT, "The request is wrong: it has no job, or its limit of workers is 0 or too large."},
+    {"the sentence of PARALLEL_BAD_ARGUMENT", PARALLEL_BAD_ARGUMENT, "The request is wrong: a function is missing, or its limit of workers is 0 or too large."},
     {"the sentence of PARALLEL_NO_MEMORY", PARALLEL_NO_MEMORY, "There is no memory for the workers, so no job was started."},
+    {"the sentence of PARALLEL_NO_WORKSPACE", PARALLEL_NO_WORKSPACE, "There is no workspace for one of the workers, so no job was started."},
     {"the sentence of PARALLEL_NO_LOCK", PARALLEL_NO_LOCK, "The system gives no lock for the items, so no job was started."},
     {"the sentence of a number below the first status", (enum parallel_status)-1, "This number is no status of libparallel."},
     {"the sentence of a number behind the last status", (enum parallel_status)(PARALLEL_NO_LOCK + 1), "This number is no status of libparallel."},
