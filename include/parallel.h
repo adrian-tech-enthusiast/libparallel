@@ -225,6 +225,10 @@ struct parallel_request {
    * program or the run before left there, and what the workers have counted can be added up when
    * parallel_run() has returned.
    *
+   * Workers that write again and again into small places side by side slow each other down, because
+   * a processor takes 64 bytes of memory at a time. So a job counts in a variable of its own, and
+   * writes into its workspace at its end.
+   *
    * @var void *workspaces.
    */
   void *workspaces;

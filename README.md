@@ -286,7 +286,7 @@ It prints:
 
 ### Example: a list of workspaces for several runs
 
-The program looks at 10,000 numbers after the other until it has found 10,000 primes. Each worker
+Each run looks at the next 10,000 numbers, until the program has found 10,000 primes. Each worker
 counts in its place of the array, and goes on with it in the next run. The library neither clears
 the places nor frees them.
 
@@ -400,6 +400,9 @@ There are 10453 primes below 110000.
   `.workspace_count`. Clear them before the first run, and free them yourself.
 - **A list can be shorter than the limit:** there are never more workers than places. So the list
   alone says how many there may be, when you leave `.worker_limit` out.
+- **Write rarely into a small workspace,** such as once at the end of a job. A processor takes 64
+  bytes of memory at a time, so two workers that write again and again into places side by side slow
+  each other down: with 8 workers and places of 8 bytes, such a job took several times as long.
 - **A result must not depend on the worker:** which one gets which item is different each time. So
   the workspaces can add up whole numbers, but a sum of fractions could be rounded in another way.
 - **A job ends by returning,** and never with `thrd_exit()` or `longjmp()`.
