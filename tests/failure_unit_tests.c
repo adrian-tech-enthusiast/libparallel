@@ -190,7 +190,7 @@ static size_t check_failure(const char *name, struct failing_run *run, size_t wo
     hold_next_unlock();
   }
   enum parallel_status status = parallel_run(&request, &report);
-  bool is_right = status == PARALLEL_FAILED && report.failed_item == run->lowest_item && report.failed_status == 3;
+  bool is_right = status == PARALLEL_JOB_FAILED && report.failed_item == run->lowest_item && report.failed_status == 3;
   bool is_whole = is_each_done_once_below(run);
   char subject[NAME_SIZE];
   (void)snprintf(subject, sizeof(subject), "%zu workers, item %zu fails, %s", worker_limit, run->lowest_item, name);
@@ -282,7 +282,40 @@ static size_t test_status_below_zero(void) {
   struct parallel_report report = {.worker_count = 0};
   const struct parallel_request request = {.job = fail_below_zero, .item_count = 5, .worker_limit = 3};
   enum parallel_status status = parallel_run(&request, &report);
-  return unit_test_report("a job that returns -1", "it has failed", status == PARALLEL_FAILED && report.failed_item == 2 && report.failed_status == -1);
+  return unit_test_report("a job that returns -1", "it has failed", status == PARALLEL_JOB_FAILED && report.failed_item == 2 && report.failed_status == -1);
+}
+
+/**
+ * Count the items that are started, and fail from item 2 on with a number below 0.
+ *
+ * @param void *context
+ *   The count, an int. There is one worker only.
+ * @param size_t item
+ *   The item.
+ * @param size_t worker
+ *   Not used.
+ *
+ * @return int
+ *   0 for the items 0 and 1, otherwise -1.
+ */
+static int count_and_fail(void *context, size_t item, size_t worker) {
+  int *started_count = context;
+  (void)worker;
+  (*started_count)++;
+  return (item < 2) ? 0 : -1;
+}
+
+/**
+ * Look that a number below 0 keeps the next item from starting.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_stop_below_zero(void) {
+  int started_count = 0;
+  const struct parallel_request request = {.job = count_and_fail, .context = &started_count, .item_count = 5, .worker_limit = 1};
+  enum parallel_status status = parallel_run(&request, NULL);
+  return unit_test_report("a job that returns -1", "no further item starts", status == PARALLEL_JOB_FAILED && started_count == 3);
 }
 
 /** {@inheritdoc} */
@@ -290,5 +323,6 @@ size_t run_failure_unit_tests(void) {
   size_t failure_count = test_free_failures();
   failure_count += test_higher_first();
   failure_count += test_stop();
-  return failure_count + test_status_below_zero();
+  failure_count += test_status_below_zero();
+  return failure_count + test_stop_below_zero();
 }

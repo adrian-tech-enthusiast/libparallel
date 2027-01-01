@@ -82,7 +82,7 @@ static size_t check_threads(size_t thread_count, size_t expected_workers, const 
   recorder_status += logger_recorder_stop(&recorder);
   failure_count += unit_test_report(subject, "the log was recorded", recorder_status == 0);
   int done_count = atomic_load(&count);
-  bool is_right = status == PARALLEL_COMPLETE && report.worker_count == expected_workers && done_count == 100;
+  bool is_right = status == PARALLEL_OK && report.worker_count == expected_workers && done_count == 100;
   return failure_count + unit_test_report(subject, "the workers that there are do all the items, and the report has their number", is_right);
 }
 
@@ -100,7 +100,7 @@ static size_t test_one_worker(void) {
   enum parallel_status status = parallel_run(&request, &report);
   int request_count = take_thread_request_count();
   int done_count = atomic_load(&count);
-  size_t failure_count = unit_test_report("one worker", "it does all the items", status == PARALLEL_COMPLETE && report.worker_count == 1 && done_count == 100);
+  size_t failure_count = unit_test_report("one worker", "it does all the items", status == PARALLEL_OK && report.worker_count == 1 && done_count == 100);
   return failure_count + unit_test_report("one worker", "it asks for no thread", request_count == 0);
 }
 

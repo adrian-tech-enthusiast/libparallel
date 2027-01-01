@@ -26,6 +26,7 @@
 #include "item_unit_tests.h"
 #include "processor_unit_tests.h"
 #include "refusal_unit_tests.h"
+#include "status_unit_tests.h"
 #include "thread_unit_tests.h"
 #include "worker_unit_tests.h"
 
@@ -43,6 +44,7 @@ int main(void) {
     {"the number of a worker", run_worker_unit_tests, NULL},
     {"fewer threads", run_thread_unit_tests, NULL},
     {"a refused run", run_refusal_unit_tests, NULL},
+    {"the sentences of the statuses", run_status_unit_tests, NULL},
     {"the number of processors", run_processor_unit_tests, NULL},
   };
   struct allocator_counter *counter = allocator_counter_of_program();

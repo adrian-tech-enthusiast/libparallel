@@ -142,7 +142,7 @@ static size_t check_numbers(size_t worker_limit) {
   (void)snprintf(subject, sizeof(subject), "%zu workers at once", worker_limit);
   int clash_count = atomic_load(&watch.clash_count);
   int stranger_count = atomic_load(&watch.stranger_count);
-  size_t failure_count = unit_test_report(subject, "each has a number of its own", status == PARALLEL_COMPLETE && clash_count == 0);
+  size_t failure_count = unit_test_report(subject, "each has a number of its own", status == PARALLEL_OK && clash_count == 0);
   return failure_count + unit_test_report(subject, "the calling thread is worker 0, and no other one is", stranger_count == 0);
 }
 
@@ -180,7 +180,7 @@ static size_t test_workspaces(void) {
   for (size_t i = 0; i < MOST_WORKERS; i++) {
     sum += sums[i];
   }
-  return unit_test_report("a workspace for each worker", "it needs no lock, and can be read after the run", status == PARALLEL_COMPLETE && sum == 49995000);
+  return unit_test_report("a workspace for each worker", "it needs no lock, and can be read after the run", status == PARALLEL_OK && sum == 49995000);
 }
 
 /**
@@ -248,7 +248,7 @@ static int start_inner_run(void *context, size_t item, size_t worker) {
   struct parallel_report report = {.worker_count = 0};
   const struct parallel_request request = {.job = count_inner_item, .context = runs->done_counts[item], .item_count = INNER_ITEM_COUNT, .worker_limit = 3};
   enum parallel_status status = parallel_run(&request, &report);
-  return (status == PARALLEL_COMPLETE && report.worker_count == 3) ? 0 : 1;
+  return (status == PARALLEL_OK && report.worker_count == 3) ? 0 : 1;
 }
 
 /**
@@ -268,7 +268,7 @@ static size_t test_inner_runs(void) {
       right_count += (runs.done_counts[run][item] == 1) ? 1 : 0;
     }
   }
-  size_t failure_count = unit_test_report("three runs inside of a run", "they run at the same time, each with three workers", status == PARALLEL_COMPLETE);
+  size_t failure_count = unit_test_report("three runs inside of a run", "they run at the same time, each with three workers", status == PARALLEL_OK);
   return failure_count + unit_test_report("three runs inside of a run", "each item of each one is done once", right_count == INNER_RUN_COUNT * INNER_ITEM_COUNT);
 }
 

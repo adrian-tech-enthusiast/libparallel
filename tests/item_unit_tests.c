@@ -104,7 +104,7 @@ static size_t check_run(size_t item_count, size_t worker_limit) {
   (void)snprintf(name, sizeof(name), "%zu items are done once each by %zu workers", item_count, expected_workers);
   char subject[NAME_SIZE];
   (void)snprintf(subject, sizeof(subject), "a limit of %zu", worker_limit);
-  return unit_test_report(subject, name, status == PARALLEL_COMPLETE && is_right_report && is_done);
+  return unit_test_report(subject, name, status == PARALLEL_OK && is_right_report && is_done);
 }
 
 /** {@inheritdoc} */

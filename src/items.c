@@ -23,10 +23,10 @@
 #include "items.h"
 
 /** {@inheritdoc} */
-int parallel_internal_items_start(struct parallel_items *items, size_t item_count) {
+enum parallel_status parallel_internal_items_start(struct parallel_items *items, size_t item_count) {
   *items = (struct parallel_items){.item_count = item_count};
   int lock_status = mtx_init(&items->lock, mtx_plain);
-  return (lock_status == thrd_success) ? 0 : 1;
+  return (lock_status == thrd_success) ? PARALLEL_OK : PARALLEL_NO_LOCK;
 }
 
 /** {@inheritdoc} */

@@ -174,28 +174,39 @@ static struct worker* create_workers(const struct parallel_request *request, str
 /**
  * Refuse a run, and say why.
  *
+ * @param enum parallel_status status
+ *   The status of the refusal.
  * @param const char *reason
  *   The reason, a whole sentence.
  *
  * @return enum parallel_status
- *   PARALLEL_REFUSED.
+ *   The same status.
  */
-static enum parallel_status refuse(const char *reason) {
+static enum parallel_status refuse(enum parallel_status status, const char *reason) {
   logger_log(LOGGER_ERROR, "parallel", reason);
-  return PARALLEL_REFUSED;
+  return status;
 }
 
 /**
- * Refuse a run whose number of workers is wrong.
+ * Look whether a request is right, before anything else is done.
+ *
+ * @param const struct parallel_request *request
+ *   The request. It may be NULL.
  *
  * @return enum parallel_status
- *   PARALLEL_REFUSED.
+ *   PARALLEL_OK, or PARALLEL_BAD_ARGUMENT with a line in the log.
  */
-static enum parallel_status refuse_worker_limit(void) {
-  char line[LINE_SIZE];
-  int length = snprintf(line, sizeof(line), "parallel_run() needs a limit of 1 to %d workers.", PARALLEL_MOST_WORKERS);
-  logger_log_formatted(LOGGER_ERROR, "parallel", line, length);
-  return PARALLEL_REFUSED;
+static enum parallel_status check_request(const struct parallel_request *request) {
+  if (request == NULL || request->job == NULL) {
+    return refuse(PARALLEL_BAD_ARGUMENT, "parallel_run() needs a request with a job.");
+  }
+  if (request->worker_limit == 0 || request->worker_limit > PARALLEL_MOST_WORKERS) {
+    char line[LINE_SIZE];
+    int length = snprintf(line, sizeof(line), "parallel_run() needs a limit of 1 to %d workers.", PARALLEL_MOST_WORKERS);
+    logger_log_formatted(LOGGER_ERROR, "parallel", line, length);
+    return PARALLEL_BAD_ARGUMENT;
+  }
+  return PARALLEL_OK;
 }
 
 /**
@@ -212,36 +223,31 @@ static enum parallel_status refuse_worker_limit(void) {
 static enum parallel_status run_items(const struct parallel_request *request, struct parallel_report *report_out) {
   size_t most_workers = num_smaller_size(request->worker_limit, request->item_count);
   struct parallel_items items;
-  int items_status = parallel_internal_items_start(&items, request->item_count);
-  if (items_status != 0) {
-    return refuse("parallel_run() got no lock from the system.");
+  enum parallel_status items_status = parallel_internal_items_start(&items, request->item_count);
+  if (items_status != PARALLEL_OK) {
+    return refuse(items_status, "parallel_run() got no lock from the system.");
   }
   struct worker *workers = create_workers(request, &items, most_workers);
   if (workers == NULL) {
     parallel_internal_items_end(&items);
-    return refuse("parallel_run() has no memory for its workers.");
+    return refuse(PARALLEL_NO_MEMORY, "parallel_run() has no memory for its workers.");
   }
   size_t worker_count = run_workers(workers, most_workers);
   *report_out = (struct parallel_report){.worker_count = worker_count, .failed_item = items.failed_item, .failed_status = items.failed_status};
   allocator_free(workers);
   parallel_internal_items_end(&items);
-  return (report_out->failed_status == 0) ? PARALLEL_COMPLETE : PARALLEL_FAILED;
+  return (report_out->failed_status == 0) ? PARALLEL_OK : PARALLEL_JOB_FAILED;
 }
 
 /** {@inheritdoc} */
 enum parallel_status parallel_run(const struct parallel_request *request, struct parallel_report *report_out) {
-  if (report_out == NULL) {
-    return refuse("parallel_run() needs a place for its report.");
+  struct parallel_report report = {.worker_count = 0};
+  enum parallel_status status = check_request(request);
+  if (status == PARALLEL_OK && request->item_count > 0) {
+    status = run_items(request, &report);
   }
-  *report_out = (struct parallel_report){.worker_count = 0};
-  if (request == NULL || request->job == NULL) {
-    return refuse("parallel_run() needs a request with a job.");
+  if (report_out != NULL) {
+    *report_out = report;
   }
-  if (request->worker_limit == 0 || request->worker_limit > PARALLEL_MOST_WORKERS) {
-    return refuse_worker_limit();
-  }
-  if (request->item_count == 0) {
-    return PARALLEL_COMPLETE;
-  }
-  return run_items(request, report_out);
+  return status;
 }

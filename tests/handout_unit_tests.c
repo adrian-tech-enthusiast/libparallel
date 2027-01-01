@@ -43,11 +43,18 @@ struct failure_order {
   const char *subject;
 
   /**
-   * The item that fails first. Its job returns 7.
+   * The item that fails first.
    *
    * @var size_t first_item.
    */
   size_t first_item;
+
+  /**
+   * What its job returns.
+   *
+   * @var int first_status.
+   */
+  int first_status;
 
   /**
    * The item that fails after it. Its job returns 8.
@@ -79,7 +86,7 @@ struct failure_order {
  */
 static size_t test_order(void) {
   struct parallel_items items;
-  int start_status = parallel_internal_items_start(&items, 3);
+  enum parallel_status start_status = parallel_internal_items_start(&items, 3);
   size_t taken_items[3] = {9, 9, 9};
   int taken_count = 0;
   for (size_t i = 0; i < 3; i++) {
@@ -90,7 +97,7 @@ static size_t test_order(void) {
   bool has_fourth = parallel_internal_items_take(&items, &item);
   parallel_internal_items_end(&items);
   bool is_in_order = taken_items[0] == 0 && taken_items[1] == 1 && taken_items[2] == 2;
-  size_t failure_count = unit_test_report("three items", "they come in their order", start_status == 0 && taken_count == 3 && is_in_order);
+  size_t failure_count = unit_test_report("three items", "they come in their order", start_status == PARALLEL_OK && taken_count == 3 && is_in_order);
   return failure_count + unit_test_report("three items", "there is no fourth one, and its place stays as it was", !has_fourth && item == 9);
 }
 
@@ -102,13 +109,13 @@ static size_t test_order(void) {
  */
 static size_t test_none_after_failure(void) {
   struct parallel_items items;
-  int start_status = parallel_internal_items_start(&items, 3);
+  enum parallel_status start_status = parallel_internal_items_start(&items, 3);
   size_t item = 9;
   bool has_first = parallel_internal_items_take(&items, &item);
   parallel_internal_items_fail(&items, item, 7);
   bool has_second = parallel_internal_items_take(&items, &item);
   parallel_internal_items_end(&items);
-  return unit_test_report("an item after a failure", "there is none", start_status == 0 && has_first && !has_second);
+  return unit_test_report("an item after a failure", "there is none", start_status == PARALLEL_OK && has_first && !has_second);
 }
 
 /**
@@ -122,21 +129,22 @@ static size_t test_none_after_failure(void) {
  */
 static size_t check_failure_order(const struct failure_order *order) {
   struct parallel_items items;
-  int start_status = parallel_internal_items_start(&items, 10);
-  parallel_internal_items_fail(&items, order->first_item, 7);
+  enum parallel_status start_status = parallel_internal_items_start(&items, 10);
+  parallel_internal_items_fail(&items, order->first_item, order->first_status);
   parallel_internal_items_fail(&items, order->second_item, 8);
   bool is_right = items.failed_item == order->expected_item && items.failed_status == order->expected_status;
   parallel_internal_items_end(&items);
-  return unit_test_report(order->subject, "the failure of the lower item stays", start_status == 0 && is_right);
+  return unit_test_report(order->subject, "the failure of the lower item stays", start_status == PARALLEL_OK && is_right);
 }
 
 /** {@inheritdoc} */
 size_t run_handout_unit_tests(void) {
   static const struct failure_order orders[] = {
-    {"the lower item fails first", 4, 5, 4, 7},
-    {"the lower item fails last", 5, 4, 4, 8},
-    {"item 0 fails first", 0, 1, 0, 7},
-    {"item 0 fails last", 1, 0, 0, 8},
+    {"the lower item fails first", 4, 7, 5, 4, 7},
+    {"the lower item fails first, with a number below 0", 4, -7, 5, 4, -7},
+    {"the lower item fails last", 5, 7, 4, 4, 8},
+    {"item 0 fails first", 0, 7, 1, 0, 7},
+    {"item 0 fails last", 1, 7, 0, 0, 8},
   };
   size_t failure_count = test_order();
   failure_count += test_none_after_failure();
