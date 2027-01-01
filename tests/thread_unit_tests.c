@@ -19,6 +19,7 @@
  */
 
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <logger_recorder.h>
 #include <test.h>
@@ -62,10 +63,10 @@ static int count_items(void *context, size_t item, size_t worker) {
  * @param const char *expected_log
  *   What the log has to say about it.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int check_threads(size_t thread_count, size_t expected_workers, const char *expected_log) {
+static size_t check_threads(size_t thread_count, size_t expected_workers, const char *expected_log) {
   atomic_int count = 0;
   struct parallel_report report = {.worker_count = 0};
   const struct parallel_request request = {.job = count_items, .context = &count, .item_count = 100, .worker_limit = 8};
@@ -77,21 +78,21 @@ static int check_threads(size_t thread_count, size_t expected_workers, const cha
   char subject[NAME_SIZE];
   (void)snprintf(subject, sizeof(subject), "a system that gives %zu threads", thread_count);
   const char *log = logger_recorder_take(&recorder);
-  int failure_count = unit_test_text(subject, log, expected_log);
+  size_t failure_count = unit_test_text(subject, log, expected_log);
   recorder_status += logger_recorder_stop(&recorder);
-  failure_count += unit_test_report(subject, recorder_status == 0, "the log was recorded");
+  failure_count += unit_test_report(subject, "the log was recorded", recorder_status == 0);
   int done_count = atomic_load(&count);
-  int is_right = status == PARALLEL_COMPLETE && report.worker_count == expected_workers && done_count == 100;
-  return failure_count + unit_test_report(subject, is_right, "the workers that there are do all the items, and the report has their number");
+  bool is_right = status == PARALLEL_OK && report.worker_count == expected_workers && done_count == 100;
+  return failure_count + unit_test_report(subject, "the workers that there are do all the items, and the report has their number", is_right);
 }
 
 /**
  * Run with one worker, which is the calling thread.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_one_worker(void) {
+static size_t test_one_worker(void) {
   atomic_int count = 0;
   struct parallel_report report = {.worker_count = 0};
   const struct parallel_request request = {.job = count_items, .context = &count, .item_count = 100, .worker_limit = 1};
@@ -99,13 +100,13 @@ static int test_one_worker(void) {
   enum parallel_status status = parallel_run(&request, &report);
   int request_count = take_thread_request_count();
   int done_count = atomic_load(&count);
-  int failure_count = unit_test_report("one worker", status == PARALLEL_COMPLETE && report.worker_count == 1 && done_count == 100, "it does all the items");
-  return failure_count + unit_test_report("one worker", request_count == 0, "it asks for no thread");
+  size_t failure_count = unit_test_report("one worker", "it does all the items", status == PARALLEL_OK && report.worker_count == 1 && done_count == 100);
+  return failure_count + unit_test_report("one worker", "it asks for no thread", request_count == 0);
 }
 
 /** {@inheritdoc} */
-int run_thread_unit_tests(void) {
-  int failure_count = check_threads(0, 1, "WARNING parallel: parallel_run() goes on with 1 of 8 workers: the system gives no more threads.\n");
+size_t run_thread_unit_tests(void) {
+  size_t failure_count = check_threads(0, 1, "WARNING parallel: parallel_run() goes on with 1 of 8 workers: the system gives no more threads.\n");
   failure_count += check_threads(1, 2, "WARNING parallel: parallel_run() goes on with 2 of 8 workers: the system gives no more threads.\n");
   failure_count += check_threads(6, 7, "WARNING parallel: parallel_run() goes on with 7 of 8 workers: the system gives no more threads.\n");
   failure_count += check_threads(7, 8, "");

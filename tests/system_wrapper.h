@@ -29,6 +29,7 @@
 #ifndef SYSTEM_WRAPPER_H
 #define SYSTEM_WRAPPER_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 /**
@@ -68,12 +69,12 @@ void forget_failures(void);
 void announce_failure(void);
 
 /**
- * Wait until a failure that was announced is kept.
+ * Tell whether a failure that was announced is kept, and wait for it.
  *
- * @return int
- *   1 when it is, and 0 when it never was.
+ * @return bool
+ *   true when it is, and false when it never was.
  */
-int wait_for_failure(void);
+bool is_failure_kept_in_time(void);
 
 /**
  * Hold the next thread that gives a lock back, until a failure is kept. At the start of a run it

@@ -22,15 +22,15 @@
  * its item alone, and never on its worker: then the results are the same for every number of
  * workers.
  *
- * - **The results** go where the context says, such as into an array with a place for each
+ * - The results go where the context says, such as into an array with a place for each
  *   item. They can be read without a lock when parallel_run() has returned.
- * - **What several jobs share** while they run needs the atomic types of C11, or a lock.
- * - **`errno` belongs to each thread.** So a job gives its reason through its context.
- * - **Several threads may each have a run** at the same time. Each run asks for its memory on the
+ * - What several jobs share while they run needs the atomic types of C11, or a lock.
+ * - errno belongs to each thread. So a job gives its reason through its context.
+ * - Several threads may each have a run at the same time. Each run asks for its memory on the
  *   thread that calls it, so the allocator of the program has to allow that. An arena or a pool of
  *   liballocator is for one thread at a time.
- * - **A job may start a run of its own** too, and that multiplies the threads.
- * - **The numbers of the workers belong to one run.** Each run has a worker 0, so each one needs
+ * - A job may start a run of its own too, and that multiplies the threads.
+ * - The numbers of the workers belong to one run. Each run has a worker 0, so each one needs
  *   workspaces of its own.
  */
 
@@ -38,6 +38,7 @@
 #define PARALLEL_H
 
 #include <stddef.h>
+#include "parallel_status_codes.h"
 
 /**
  * The most workers that a run may ask for. A larger number is a mistake, such as a
@@ -102,27 +103,6 @@ struct parallel_request {
 };
 
 /**
- * How a run ended.
- */
-enum parallel_status {
-
-  /**
-   * Each item is done.
-   */
-  PARALLEL_COMPLETE,
-
-  /**
-   * A job failed. The jobs that were running have come to their end.
-   */
-  PARALLEL_FAILED,
-
-  /**
-   * No job was started: the request is wrong, or the system gives no memory or no lock.
-   */
-  PARALLEL_REFUSED,
-};
-
-/**
  * What a run says about itself.
  */
 struct parallel_report {
@@ -137,7 +117,7 @@ struct parallel_report {
   size_t worker_count;
 
   /**
-   * After PARALLEL_FAILED, the lowest item whose job failed. It is the same for every number
+   * After PARALLEL_JOB_FAILED, the lowest item whose job failed. It is the same for every number
    * of workers, and each item below it is done.
    *
    * @var size_t failed_item.
@@ -166,12 +146,12 @@ struct parallel_report {
  * @param const struct parallel_request *request
  *   What to do.
  * @param struct parallel_report *report_out
- *   Receives the report, however the run ends. After PARALLEL_REFUSED, all its numbers are 0.
+ *   Receives the report, however the run ends. When no job was started, all its numbers are 0.
+ *   It may be NULL, for a caller who needs only the status.
  *
  * @return enum parallel_status
- *   How the run ended. PARALLEL_REFUSED when the request, its job or the place for the report
- *   is NULL, when the limit is 0 or more than PARALLEL_MOST_WORKERS, and when the system gives no
- *   memory for the workers or no lock for the items. The log has the reason.
+ *   How the run ended: PARALLEL_OK, PARALLEL_JOB_FAILED, PARALLEL_BAD_ARGUMENT,
+ *   PARALLEL_NO_MEMORY or PARALLEL_NO_LOCK. After the last three, the log has the reason.
  */
 enum parallel_status parallel_run(const struct parallel_request *request, struct parallel_report *report_out);
 

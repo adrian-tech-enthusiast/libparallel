@@ -48,12 +48,15 @@ The newest version is on the [releases
 page](https://github.com/adrian-tech-enthusiast/libparallel/releases). After the first two
 libraries above, these commands install version 1.3.0:
 
-1. Download the library and its header:
+1. Download the library and its headers:
 
    ```bash
    VERSION=v1.3.0
-   sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so -o /usr/local/lib/libparallel.so
-   sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libparallel/$VERSION/include/parallel.h -o /usr/local/include/parallel.h
+   sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so.1 -o /usr/local/lib/libparallel.so.1
+   sudo ln -sf libparallel.so.1 /usr/local/lib/libparallel.so
+   for header in parallel parallel_status_codes; do
+     sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libparallel/$VERSION/include/$header.h -o /usr/local/include/$header.h
+   done
    ```
 
 2. Tell the system where it is. The second command prints the path when it is found:
@@ -76,6 +79,7 @@ Each item is a block of numbers, and each one has its own place for its result. 
 lock, and the sum is the same for every number of workers.
 
 ```c
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <parallel.h>
@@ -89,11 +93,11 @@ static int count_primes(void *context, size_t item, size_t worker) {
   (void)worker;
   size_t start = item * BLOCK_SIZE;
   for (size_t number = start; number < start + BLOCK_SIZE; number++) {
-    int is_prime = (number >= 2);
-    for (size_t i = 2; i * i <= number && is_prime != 0; i++) {
+    bool is_prime = (number >= 2);
+    for (size_t i = 2; i * i <= number && is_prime; i++) {
       is_prime = (number % i != 0);
     }
-    counts[item] += is_prime;
+    counts[item] += is_prime ? 1 : 0;
   }
   return 0;
 }
@@ -106,9 +110,10 @@ int main(void) {
     .item_count = BLOCK_COUNT,
     .worker_limit = parallel_count_processors(),
   };
-  struct parallel_report report;
-  if (parallel_run(&request, &report) != PARALLEL_COMPLETE) {
-    fprintf(stderr, "Error: the primes were not counted.\n");
+  enum parallel_status status = parallel_run(&request, NULL);
+  if (status != PARALLEL_OK) {
+    const char *reason = parallel_status_text(status);
+    fprintf(stderr, "Error: %s\n", reason);
     return EXIT_FAILURE;
   }
 
@@ -161,10 +166,10 @@ int main(void) {
   };
   struct parallel_report report;
   enum parallel_status status = parallel_run(&request, &report);
-  if (status == PARALLEL_FAILED) {
+  if (status == PARALLEL_JOB_FAILED) {
     printf("Text %zu is wrong, for the reason %d.\n", report.failed_item, report.failed_status);
   }
-  return (status == PARALLEL_REFUSED) ? EXIT_FAILURE : EXIT_SUCCESS;
+  return (status == PARALLEL_OK || status == PARALLEL_JOB_FAILED) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 ```
 
@@ -180,9 +185,15 @@ Text 2 is wrong, for the reason 2.
 
   | Status | What it means |
   |---|---|
-  | `PARALLEL_COMPLETE` | each item is done |
-  | `PARALLEL_FAILED` | a job failed: `failed_item` and `failed_status` say which one, and what it returned |
-  | `PARALLEL_REFUSED` | no job was started: the request is wrong, or the system gives no memory or no lock. The log says why, and all numbers of the report are 0 |
+  | `PARALLEL_OK` | each item is done |
+  | `PARALLEL_JOB_FAILED` | a job failed: `failed_item` and `failed_status` say which one, and what it returned |
+  | `PARALLEL_BAD_ARGUMENT` | the request is wrong: it has no job, or its limit of workers is 0 or too large |
+  | `PARALLEL_NO_MEMORY` | there is no memory for the list of workers |
+  | `PARALLEL_NO_LOCK` | the system gives no lock for the items |
+
+  After the last three, no job was started, the log says why, and all numbers of the report are 0.
+  `parallel_status_text()` gives a sentence for each status.
+- **The report may be left out:** with `NULL` in its place, you get only the status.
 
 - **How many workers?** For work that only calculates, take `parallel_count_processors()`. It is
   the number of processors that your program may use, and at most 1,024: a program that was started
@@ -235,7 +246,9 @@ gcc -o my_program my_program.c libparallel.a liblogger.a liballocator.a
 
 ## API
 
-Everything is described in [`include/parallel.h`](include/parallel.h):
+[`include/parallel.h`](include/parallel.h) describes everything but the statuses, which stand in
+[`include/parallel_status_codes.h`](include/parallel_status_codes.h). The first one includes the
+second one:
 
 | Name | What it is |
 |---|---|
@@ -245,17 +258,21 @@ Everything is described in [`include/parallel.h`](include/parallel.h):
 | `struct parallel_request` | what to do: the job, its context, the number of items, and how many workers there may be |
 | `struct parallel_report` | how it went: the number of workers, and the item that failed |
 | `enum parallel_status` | how the run ended |
+| `parallel_status_text()` | the sentence for a status |
 | `PARALLEL_MOST_WORKERS` | the most workers of a run, 1,024 |
+
+[UPGRADING.md](UPGRADING.md) says what a program has to change for each new major version.
 
 ## How it is built
 
-Three files in `src/` share the work. `parallel.c` calls `items.c`, and `processors.c` stands alone:
+Four files in `src/` share the work. `parallel.c` calls `items.c`, and the other two stand alone:
 
 | File | What it does |
 |---|---|
 | `parallel.c` | checks the request, starts the workers, waits for them, and writes the report |
 | `items.c` | hands out the items in their order, and keeps the lowest one that failed |
 | `processors.c` | reads the two files of Linux, and counts the processors that both name |
+| `parallel_status_codes.c` | has the sentence for each status |
 
 So this happens in `parallel_run()` with 100 items and 4 workers: `parallel.c` looks at the
 request, makes the list of the workers, and starts three threads. The calling thread is worker 0,

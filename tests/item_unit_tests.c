@@ -18,6 +18,7 @@
  * @brief The tests of the items: each one is done once, by any number of workers.
  */
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <test.h>
@@ -67,13 +68,13 @@ static int count_item(void *context, size_t item, size_t worker) {
  * @param size_t item_count
  *   How many items there are.
  *
- * @return int
- *   1 when it is so, otherwise 0.
+ * @return bool
+ *   true when it is so, otherwise false.
  */
-static int is_each_done_once(const int *counts, size_t item_count) {
+static bool is_each_done_once(const int *counts, size_t item_count) {
   for (size_t i = 0; i < item_count; i++) {
     if (counts[i] != 1) {
-      return 0;
+      return false;
     }
   }
   return counts[item_count] == 0;
@@ -87,29 +88,29 @@ static int is_each_done_once(const int *counts, size_t item_count) {
  * @param size_t worker_limit
  *   How many workers there may be.
  *
- * @return int
+ * @return size_t
  *   0 when all is right, otherwise 1.
  */
-static int check_run(size_t item_count, size_t worker_limit) {
+static size_t check_run(size_t item_count, size_t worker_limit) {
   int counts[MOST_ITEMS + 1];
   memset(counts, 0, sizeof(counts));
   struct parallel_report report = {.worker_count = 99, .failed_item = 99, .failed_status = 99};
   const struct parallel_request request = {.job = count_item, .context = counts, .item_count = item_count, .worker_limit = worker_limit};
   enum parallel_status status = parallel_run(&request, &report);
   size_t expected_workers = (item_count < worker_limit) ? item_count : worker_limit;
-  int is_right_report = report.worker_count == expected_workers && report.failed_item == 0 && report.failed_status == 0;
-  int is_done = is_each_done_once(counts, item_count);
+  bool is_right_report = report.worker_count == expected_workers && report.failed_item == 0 && report.failed_status == 0;
+  bool is_done = is_each_done_once(counts, item_count);
   char name[NAME_SIZE];
   (void)snprintf(name, sizeof(name), "%zu items are done once each by %zu workers", item_count, expected_workers);
   char subject[NAME_SIZE];
   (void)snprintf(subject, sizeof(subject), "a limit of %zu", worker_limit);
-  return unit_test_report(subject, status == PARALLEL_COMPLETE && is_right_report != 0 && is_done != 0, name);
+  return unit_test_report(subject, name, status == PARALLEL_OK && is_right_report && is_done);
 }
 
 /** {@inheritdoc} */
-int run_item_unit_tests(void) {
+size_t run_item_unit_tests(void) {
   static const size_t item_counts[] = {0, 1, 2, 31, MOST_ITEMS};
-  int failure_count = 0;
+  size_t failure_count = 0;
   for (size_t i = 0; i < sizeof(item_counts) / sizeof(item_counts[0]); i++) {
     for (size_t worker_limit = 1; worker_limit <= MOST_WORKERS; worker_limit++) {
       failure_count += check_run(item_counts[i], worker_limit);

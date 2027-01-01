@@ -21,12 +21,14 @@
 #ifndef PROCESSOR_UNIT_TESTS_H
 #define PROCESSOR_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Count the processors of many systems, and those of this one.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-int run_processor_unit_tests(void);
+size_t run_processor_unit_tests(void);
 
 #endif // PROCESSOR_UNIT_TESTS_H

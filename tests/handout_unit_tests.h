@@ -21,12 +21,14 @@
 #ifndef HANDOUT_UNIT_TESTS_H
 #define HANDOUT_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the tests of this file.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-int run_handout_unit_tests(void);
+size_t run_handout_unit_tests(void);
 
 #endif // HANDOUT_UNIT_TESTS_H

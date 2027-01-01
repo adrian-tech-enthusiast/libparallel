@@ -21,12 +21,14 @@
 #ifndef WORKER_UNIT_TESTS_H
 #define WORKER_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the tests of this file.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-int run_worker_unit_tests(void);
+size_t run_worker_unit_tests(void);
 
 #endif // WORKER_UNIT_TESTS_H
