@@ -30,8 +30,9 @@
  *   thread that calls it, so the allocator of the program has to allow that. An arena or a pool of
  *   liballocator is for one thread at a time.
  * - A job may start a run of its own too, and that multiplies the threads.
- * - What a worker needs for itself, such as a large array, is its workspace. The run makes one for
- *   each worker with a function of the request, and gives them back with another one.
+ * - What a worker needs for itself, such as a large array, is its workspace. It is a place in a
+ *   list of the program. Or the run makes one for each worker with a function of the request, and
+ *   gives them back with another one.
  */
 
 #ifndef PARALLEL_H
@@ -65,7 +66,7 @@
  *   The item, from 0 to the number of items minus 1. Each one comes once at most.
  * @param void *workspace
  *   The workspace of this worker. No two jobs have the same one at the same time, so it needs no
- *   lock. It has what the job before left in it. NULL when the request makes none.
+ *   lock. It has what the job before left in it. NULL when the request has none.
  *
  * @return int
  *   0 on success. Any other number is a failure, and no further item starts.
@@ -86,7 +87,7 @@ typedef int (*parallel_job_function)(void *context, size_t item, void *workspace
  *   How many items there are, at least 1. This is the block size, but for the last block, which has
  *   what is left.
  * @param void *workspace
- *   The workspace of this worker. NULL when the request makes none.
+ *   The workspace of this worker. NULL when the request has none.
  *
  * @return int
  *   0 on success. Any other number is a failure of the whole block, and no further one starts.
@@ -100,8 +101,8 @@ typedef int (*parallel_block_job_function)(void *context, size_t first_item, siz
  * from the thread that called parallel_run(), so the function needs no lock, and may take its
  * memory from an arena.
  *
- * A program that keeps its workspaces for several runs hands out one of them here, and frees
- * nothing in the other function.
+ * A program that keeps its workspaces for several runs needs no function: it gives its list in
+ * .workspaces.
  *
  * @param void *context
  *   The context of the request.
@@ -174,14 +175,14 @@ struct parallel_request {
   /**
    * How many workers there may be, from 1 to PARALLEL_MOST_WORKERS, or PARALLEL_ALL_PROCESSORS,
    * which is a good number for work that only calculates. There are never more workers than items,
-   * or than blocks.
+   * than blocks, or than places in .workspaces.
    *
    * @var size_t worker_limit.
    */
   size_t worker_limit;
 
   /**
-   * Makes the workspace of a worker. NULL when the jobs need none.
+   * Makes the workspace of a worker. NULL when the jobs need none, or when .workspaces has them.
    *
    * @var parallel_create_workspace_function create_workspace.
    */
@@ -214,6 +215,40 @@ struct parallel_request {
    * @var size_t block_size.
    */
   size_t block_size;
+
+  /**
+   * The workspaces of the program, one after the other in an array. Each worker has one of them,
+   * from the first one on. NULL when the request makes them with its functions, or needs none: a
+   * request with a list and the functions is refused.
+   *
+   * The library neither clears a place nor frees it. So the first job of a worker finds what the
+   * program or the run before left there, and what the workers have counted can be added up when
+   * parallel_run() has returned.
+   *
+   * Workers that write again and again into small places side by side slow each other down, because
+   * a processor takes 64 bytes of memory at a time. So a job counts in a variable of its own, and
+   * writes into its workspace at its end.
+   *
+   * @var void *workspaces.
+   */
+  void *workspaces;
+
+  /**
+   * The bytes of one of these places, such as sizeof(*workers) for an array with the name workers.
+   * At least 1 with a list, and 0 without one.
+   *
+   * @var size_t workspace_size.
+   */
+  size_t workspace_size;
+
+  /**
+   * How many places the list has: at least 1 with a list, and 0 without one. There are never more
+   * workers than places. So a list that is shorter than the limit is no mistake, and the run only
+   * takes longer.
+   *
+   * @var size_t workspace_count.
+   */
+  size_t workspace_count;
 };
 
 /**
@@ -222,9 +257,9 @@ struct parallel_request {
 struct parallel_report {
 
   /**
-   * How many workers were started: fewer than the limit when there are fewer items, or when the
-   * system gave no more threads. When the others are faster, a worker can come to its end without
-   * a single item.
+   * How many workers were started: fewer than the limit when there are fewer items or workspaces,
+   * or when the system gave no more threads. When the others are faster, a worker can come to its
+   * end without a single item.
    *
    * @var size_t worker_count.
    */

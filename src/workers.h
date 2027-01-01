@@ -46,7 +46,7 @@ struct parallel_worker {
   struct parallel_items *items;
 
   /**
-   * Its workspace. NULL when the request makes none.
+   * Its workspace. NULL when the request has none.
    *
    * @var void *workspace.
    */
@@ -61,7 +61,7 @@ struct parallel_worker {
 };
 
 /**
- * Make the list of the workers, and then their workspaces.
+ * Make the list of the workers, and then their workspaces, unless the request has a list of them.
  *
  * @param const struct parallel_request *request
  *   What they do.
@@ -79,7 +79,8 @@ struct parallel_worker {
 enum parallel_status parallel_internal_workers_create(const struct parallel_request *request, struct parallel_items *items, size_t worker_count, struct parallel_worker **workers_out);
 
 /**
- * Give the workspaces back, the last one first, and free the list.
+ * Give the workspaces back, the last one first, and free the list of the workers. Those that
+ * belong to the program stay as they are.
  *
  * @param struct parallel_worker *workers
  *   The list.

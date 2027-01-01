@@ -25,6 +25,7 @@
 #include "failure_unit_tests.h"
 #include "handout_unit_tests.h"
 #include "item_unit_tests.h"
+#include "list_unit_tests.h"
 #include "processor_unit_tests.h"
 #include "refusal_unit_tests.h"
 #include "status_unit_tests.h"
@@ -45,6 +46,7 @@ int main(void) {
     {"the first failure", run_failure_unit_tests, NULL},
     {"the workers", run_worker_unit_tests, NULL},
     {"the workspaces", run_workspace_unit_tests, NULL},
+    {"a list of workspaces", run_list_unit_tests, NULL},
     {"the items that are done", run_done_unit_tests, NULL},
     {"the blocks of items", run_block_unit_tests, NULL},
     {"fewer threads", run_thread_unit_tests, NULL},

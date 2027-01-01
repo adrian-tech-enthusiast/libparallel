@@ -18,6 +18,8 @@
  * @brief Run the workers: each one takes an item, does its job, and takes the next one.
  */
 
+#include <stdbool.h>
+#include <stdint.h>
 #include <threads.h>
 #include <logger.h>
 #include <logger_rule_exceptions.h>
@@ -175,8 +177,35 @@ static const char* find_mistake(const struct parallel_request *request) {
   if (request->job != NULL && request->block_size != 0) {
     return "parallel_run() takes a block size only with a block job.";
   }
+  return NULL;
+}
+
+/**
+ * Look for a mistake in what the request says about its workspaces. A size or a count without a
+ * list is one: the list got no memory, and each job would have no workspace.
+ *
+ * @param const struct parallel_request *request
+ *   The request.
+ *
+ * @return const char*
+ *   What is wrong, a whole sentence. NULL when all of it fits together.
+ */
+static const char* find_workspace_mistake(const struct parallel_request *request) {
   if ((request->create_workspace == NULL) != (request->destroy_workspace == NULL)) {
     return "parallel_run() needs both functions for the workspaces, or none.";
+  }
+  if (request->workspaces == NULL) {
+    bool is_list_missing = request->workspace_size != 0 || request->workspace_count != 0;
+    return is_list_missing ? "parallel_run() takes a size and a count of workspaces only with their list." : NULL;
+  }
+  if (request->create_workspace != NULL) {
+    return "parallel_run() needs a list of workspaces or the functions that make them, and not both.";
+  }
+  if (request->workspace_size == 0 || request->workspace_count == 0) {
+    return "parallel_run() needs the size and the count of its list of workspaces, each at least 1.";
+  }
+  if (request->workspace_count > (size_t)PTRDIFF_MAX / request->workspace_size) {
+    return "parallel_run() needs a list of workspaces that fits into the memory.";
   }
   return NULL;
 }
@@ -192,6 +221,9 @@ static const char* find_mistake(const struct parallel_request *request) {
  */
 static enum parallel_status check_request(const struct parallel_request *request) {
   const char *mistake = find_mistake(request);
+  if (mistake == NULL) {
+    mistake = find_workspace_mistake(request);
+  }
   if (mistake != NULL) {
     return refuse(PARALLEL_BAD_ARGUMENT, mistake);
   }
@@ -203,7 +235,8 @@ static enum parallel_status check_request(const struct parallel_request *request
 }
 
 /**
- * Count the workers that there may be: there is no use in more of them than blocks.
+ * Count the workers that there may be: there is no use in more of them than blocks, and each one
+ * needs a place in the list of workspaces, if there is one.
  *
  * @param const struct parallel_request *request
  *   The request, with at least 1 item.
@@ -216,7 +249,8 @@ static enum parallel_status check_request(const struct parallel_request *request
 static size_t count_most_workers(const struct parallel_request *request, size_t block_size) {
   size_t block_count = num_divide_up(request->item_count, block_size);
   size_t limit = (request->worker_limit == PARALLEL_ALL_PROCESSORS) ? parallel_count_processors() : request->worker_limit;
-  return num_smaller_size(limit, block_count);
+  size_t most_workers = num_smaller_size(limit, block_count);
+  return (request->workspaces == NULL) ? most_workers : num_smaller_size(most_workers, request->workspace_count);
 }
 
 /**

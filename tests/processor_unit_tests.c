@@ -43,6 +43,11 @@
 #define UNKNOWN_LOG "WARNING parallel: parallel_count_processors() takes 1 for the number of processors: the system doesn't say it.\n"
 
 /**
+ * The places of the longest list of workspaces here.
+ */
+#define PLACE_COUNT 5
+
+/**
  * A system, and the number that it has to give.
  */
 struct processor_case {
@@ -233,14 +238,22 @@ static int do_nothing(void *context, size_t item, void *workspace) {
  *   What is particular about the run.
  * @param size_t item_count
  *   How many items there are.
+ * @param size_t place_count
+ *   How many places the list of workspaces has, up to PLACE_COUNT. There is no list when this is 0.
  * @param size_t expected_workers
  *   How many workers there have to be.
  *
  * @return size_t
  *   0 when it is right, otherwise 1.
  */
-static size_t check_all_processors(const char *subject, size_t item_count, size_t expected_workers) {
-  const struct parallel_request request = {.job = do_nothing, .item_count = item_count, .worker_limit = PARALLEL_ALL_PROCESSORS};
+static size_t check_all_processors(const char *subject, size_t item_count, size_t place_count, size_t expected_workers) {
+  int places[PLACE_COUNT] = {0};
+  struct parallel_request request = {.job = do_nothing, .item_count = item_count, .worker_limit = PARALLEL_ALL_PROCESSORS};
+  if (place_count > 0) {
+    request.workspaces = places;
+    request.workspace_size = sizeof(places[0]);
+    request.workspace_count = place_count;
+  }
   struct parallel_report report = {.worker_count = 99};
   enum parallel_status status = parallel_run(&request, &report);
   return unit_test_report(subject, "the number of workers is right", status == PARALLEL_OK && report.worker_count == expected_workers);
@@ -257,14 +270,16 @@ static size_t test_kept_count(void) {
   struct logger_recorder recorder;
   enum logger_status start_status = logger_recorder_start(&recorder);
   plan_processor_files("Cpus_allowed_list:\t0-2\n", "0-7\n");
-  size_t failure_count = check_all_processors("a run that is the first to ask for the processors", 10, 3);
+  size_t failure_count = check_all_processors("a run that is the first to ask for the processors", 10, 0, 3);
   plan_processor_files("Cpus_allowed_list:\t0-4\n", "0-7\n");
   size_t count = parallel_count_processors();
   failure_count += unit_test_report("the number of processors", "it stays as it was at the first call", count == 3);
   plan_processor_files(NULL, NULL);
-  failure_count += check_all_processors("a run when the files are gone", 10, 3);
-  failure_count += check_all_processors("a run with fewer items than processors", 2, 2);
-  failure_count += check_all_processors("a run without items", 0, 0);
+  failure_count += check_all_processors("a run when the files are gone", 10, 0, 3);
+  failure_count += check_all_processors("a run with fewer items than processors", 2, 0, 2);
+  failure_count += check_all_processors("a run without items", 0, 0, 0);
+  failure_count += check_all_processors("a run with fewer workspaces than processors", 10, 2, 2);
+  failure_count += check_all_processors("a run with more workspaces than processors", 10, PLACE_COUNT, 3);
   leave_processor_files();
   const char *log = logger_recorder_take(&recorder);
   failure_count += unit_test_text("the log of these runs", log, "");
