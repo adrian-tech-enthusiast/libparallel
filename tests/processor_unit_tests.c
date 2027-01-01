@@ -28,6 +28,7 @@
 #include <test.h>
 #include <test_files.h>
 #include "../include/parallel.h"
+#include "../src/processors.h"
 #include "processor_unit_tests.h"
 #include "system_wrapper.h"
 
@@ -96,7 +97,7 @@ static size_t check_count(const char *name, const char *status_text, const char 
   struct logger_recorder recorder;
   int start_status = logger_recorder_start(&recorder);
   plan_processor_files(status_text, online_text);
-  size_t count = parallel_count_processors();
+  size_t count = parallel_internal_count_processors();
   leave_processor_files();
   const char *log = logger_recorder_take(&recorder);
   failure_count += unit_test_text(name, log, (expected_count == 0) ? UNKNOWN_LOG : "");
@@ -195,7 +196,7 @@ static size_t test_thread_files(void) {
 static size_t test_this_computer(void) {
   struct logger_recorder recorder;
   int start_status = logger_recorder_start(&recorder);
-  size_t count = parallel_count_processors();
+  size_t count = parallel_internal_count_processors();
   const char *log = logger_recorder_take(&recorder);
   size_t failure_count = unit_test_text("the processors of this computer", log, "");
   int stop_status = logger_recorder_stop(&recorder);
@@ -203,9 +204,76 @@ static size_t test_this_computer(void) {
   return failure_count + unit_test_report("the processors of this computer", "the log was recorded", start_status == 0 && stop_status == 0);
 }
 
+/**
+ * Do nothing, because only the number of workers counts here.
+ *
+ * @param void *context
+ *   Not used.
+ * @param size_t item
+ *   Not used.
+ * @param void *workspace
+ *   Not used.
+ *
+ * @return int
+ *   0.
+ */
+static int do_nothing(void *context, size_t item, void *workspace) {
+  (void)context;
+  (void)item;
+  (void)workspace;
+  return 0;
+}
+
+/**
+ * Do some items with all processors, and look how many workers there are.
+ *
+ * @param const char *subject
+ *   What is particular about the run.
+ * @param size_t item_count
+ *   How many items there are.
+ * @param size_t expected_workers
+ *   How many workers there have to be.
+ *
+ * @return size_t
+ *   0 when it is right, otherwise 1.
+ */
+static size_t check_all_processors(const char *subject, size_t item_count, size_t expected_workers) {
+  const struct parallel_request request = {.job = do_nothing, .item_count = item_count, .worker_limit = PARALLEL_ALL_PROCESSORS};
+  struct parallel_report report = {.worker_count = 99};
+  enum parallel_status status = parallel_run(&request, &report);
+  return unit_test_report(subject, "the number of workers is right", status == PARALLEL_OK && report.worker_count == expected_workers);
+}
+
+/**
+ * Count the processors more than once: the first number stays. So this test comes before every
+ * other one that asks for it.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_kept_count(void) {
+  struct logger_recorder recorder;
+  int start_status = logger_recorder_start(&recorder);
+  plan_processor_files("Cpus_allowed_list:\t0-2\n", "0-7\n");
+  size_t failure_count = check_all_processors("a run that is the first to ask for the processors", 10, 3);
+  plan_processor_files("Cpus_allowed_list:\t0-4\n", "0-7\n");
+  size_t count = parallel_count_processors();
+  failure_count += unit_test_report("the number of processors", "it stays as it was at the first call", count == 3);
+  plan_processor_files(NULL, NULL);
+  failure_count += check_all_processors("a run when the files are gone", 10, 3);
+  failure_count += check_all_processors("a run with fewer items than processors", 2, 2);
+  failure_count += check_all_processors("a run without items", 0, 0);
+  leave_processor_files();
+  const char *log = logger_recorder_take(&recorder);
+  failure_count += unit_test_text("the log of these runs", log, "");
+  int stop_status = logger_recorder_stop(&recorder);
+  return failure_count + unit_test_report("the log of these runs", "it was recorded", start_status == 0 && stop_status == 0);
+}
+
 /** {@inheritdoc} */
 size_t run_processor_unit_tests(void) {
-  size_t failure_count = test_lists();
+  size_t failure_count = test_kept_count();
+  failure_count += test_lists();
   failure_count += test_thread_files();
   return failure_count + test_this_computer();
 }

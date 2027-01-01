@@ -107,13 +107,11 @@ static size_t check_refusal(const char *subject, const struct parallel_request *
  *   The number of tests that failed.
  */
 static size_t test_wrong_requests(void) {
-  static const char wrong_limit[] = "ERROR parallel: parallel_run() needs a limit of 1 to 1024 workers.\n";
+  static const char wrong_limit[] = "ERROR parallel: parallel_run() needs a limit of at most 1024 workers.\n";
   static const char no_job[] = "ERROR parallel: parallel_run() needs a request with a job.\n";
   int job_count = 0;
-  struct parallel_request request = {.job = count_job, .context = &job_count, .item_count = 5, .worker_limit = 0};
+  struct parallel_request request = {.job = count_job, .context = &job_count, .item_count = 5, .worker_limit = PARALLEL_MOST_WORKERS + 1};
   size_t failure_count = check_refusal("no request", NULL, &job_count, PARALLEL_BAD_ARGUMENT, no_job);
-  failure_count += check_refusal("no worker", &request, &job_count, PARALLEL_BAD_ARGUMENT, wrong_limit);
-  request.worker_limit = PARALLEL_MOST_WORKERS + 1;
   failure_count += check_refusal("one worker too many", &request, &job_count, PARALLEL_BAD_ARGUMENT, wrong_limit);
   request.worker_limit = SIZE_MAX;
   failure_count += check_refusal("a limit that went below 0", &request, &job_count, PARALLEL_BAD_ARGUMENT, wrong_limit);
@@ -182,10 +180,10 @@ static size_t test_without_report(void) {
   request.job = fail_job;
   status = parallel_run(&request, NULL);
   failure_count += unit_test_report("a run without a report", "it says that a job failed", status == PARALLEL_JOB_FAILED);
-  request.worker_limit = 0;
+  request.worker_limit = PARALLEL_MOST_WORKERS + 1;
   status = parallel_run(&request, NULL);
   log = logger_recorder_take(&recorder);
-  failure_count += unit_test_text("a wrong request without a report", log, "ERROR parallel: parallel_run() needs a limit of 1 to 1024 workers.\n");
+  failure_count += unit_test_text("a wrong request without a report", log, "ERROR parallel: parallel_run() needs a limit of at most 1024 workers.\n");
   failure_count += unit_test_report("a wrong request without a report", "it is refused", status == PARALLEL_BAD_ARGUMENT);
   int stop_status = logger_recorder_stop(&recorder);
   return failure_count + unit_test_report("the runs without a report", "the log was recorded", start_status == 0 && stop_status == 0);

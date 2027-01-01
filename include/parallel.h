@@ -47,6 +47,12 @@
 #define PARALLEL_MOST_WORKERS 1024
 
 /**
+ * The limit for as many workers as parallel_count_processors() says. It is 0, so a request that
+ * leaves its limit out has it too. That changes no result, and only the time.
+ */
+#define PARALLEL_ALL_PROCESSORS 0
+
+/**
  * Do the work of one item. Several workers call this function at the same time.
  *
  * It ends by returning, and never with thrd_exit() or longjmp(): the run would wait for its
@@ -166,9 +172,9 @@ struct parallel_request {
   size_t item_count;
 
   /**
-   * How many workers there may be, from 1 to PARALLEL_MOST_WORKERS. There are never more
-   * workers than items, or than blocks. parallel_count_processors() gives a good number for work
-   * that only calculates.
+   * How many workers there may be, from 1 to PARALLEL_MOST_WORKERS, or PARALLEL_ALL_PROCESSORS,
+   * which is a good number for work that only calculates. There are never more workers than items,
+   * or than blocks.
    *
    * @var size_t worker_limit.
    */
@@ -266,16 +272,17 @@ struct parallel_report {
 enum parallel_status parallel_run(const struct parallel_request *request, struct parallel_report *report_out);
 
 /**
- * Count the processors that this program may use: a number for the worker_limit of a run whose
- * jobs only calculate.
+ * Count the processors that this program may use. This is the number of workers that
+ * PARALLEL_ALL_PROCESSORS stands for.
  *
  * A program that was started with "taskset -c 0-3" gets 4, and not the number of the whole
- * computer. It is the number of the calling thread, because the threads of its runs may use the
- * same processors. A limit on the time, such as --cpus of Docker, doesn't count: the program still
+ * computer. A limit on the time, such as --cpus of Docker, doesn't count: the program still
  * runs on all processors, for a part of the time.
  *
- * Linux says it in two files, /proc/thread-self/status and /sys/devices/system/cpu/online. Each
- * call reads them again, so call it once and keep the number.
+ * Linux says it in two files, /proc/thread-self/status and /sys/devices/system/cpu/online. The
+ * first call reads them, and each further one gives the same number. So it is the number of the
+ * thread that asked first. A program that changes the processors of a thread later, such as with
+ * sched_setaffinity(), gives its runs a limit of its own.
  *
  * @return size_t
  *   The number, from 1 to PARALLEL_MOST_WORKERS. 1 when the system doesn't say it, as on every

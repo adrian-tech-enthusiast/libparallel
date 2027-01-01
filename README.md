@@ -24,7 +24,8 @@ are those of C11.
 - **It goes on with fewer threads** when the system gives no more, and with none at all. The log has
   a warning then.
 - **One worker starts no thread.** So you can look for a mistake in your job as in any other code.
-- **It counts the processors** that your program may use, also when it was started with `taskset`.
+- **It takes all processors** that your program may use, when you set no limit. It counts them right
+  also when the program was started with `taskset`.
 
 ## Requirements
 
@@ -122,7 +123,7 @@ int main(void) {
     .block_size = BLOCK_SIZE,
     .context = counts,
     .item_count = NUMBER_COUNT,
-    .worker_limit = parallel_count_processors(),
+    .worker_limit = PARALLEL_ALL_PROCESSORS,
     .item_done = show_progress,
   };
   enum parallel_status status = parallel_run(&request, NULL);
@@ -290,7 +291,7 @@ It prints:
   |---|---|
   | `PARALLEL_OK` | each item is done |
   | `PARALLEL_JOB_FAILED` | a job failed: `failed_item` and `failed_status` say which one, and what it returned |
-  | `PARALLEL_BAD_ARGUMENT` | the request is wrong: it has no job or both, a block size that doesn't fit to its job, only one of the two functions for the workspaces, or a limit of workers that is 0 or too large |
+  | `PARALLEL_BAD_ARGUMENT` | the request is wrong: it has no job or both, a block size that doesn't fit to its job, only one of the two functions for the workspaces, or a limit of more than 1,024 workers |
   | `PARALLEL_NO_MEMORY` | there is no memory for the list of workers |
   | `PARALLEL_NO_WORKSPACE` | `.create_workspace` gave no workspace for one of the workers |
   | `PARALLEL_NO_LOCK` | the system gives no lock for the items |
@@ -299,9 +300,12 @@ It prints:
   `parallel_status_text()` gives a sentence for each status.
 - **The report may be left out:** with `NULL` in its place, you get only the status.
 
-- **How many workers?** For work that only calculates, take `parallel_count_processors()`. It is
-  the number of processors that your program may use, and at most 1,024: a program that was started
-  with `taskset -c 0-3` gets 4. A limit on the time, such as `--cpus` of Docker, doesn't count.
+- **How many workers?** For work that only calculates, leave `.worker_limit` out, or write
+  `PARALLEL_ALL_PROCESSORS`. Then there are as many workers as processors that your program may use,
+  and at most 1,024: a program that was started with `taskset -c 0-3` gets 4. A limit on the time,
+  such as `--cpus` of Docker, doesn't count.
+- **The processors are counted once,** at the first run that asks for them. A program that changes
+  its processors later, such as with `sched_setaffinity()`, sets a limit of its own.
 - **Where this number comes from:** C11 has no function for it, so the library reads two files of
   Linux. `/proc/thread-self/status` has the processors that the thread may use, and
   `/sys/devices/system/cpu/online` has those that are switched on. On another system the number is
@@ -367,7 +371,7 @@ second one:
 | Name | What it is |
 |---|---|
 | `parallel_run()` | runs a job once for each item or block of items, and waits for the end |
-| `parallel_count_processors()` | counts the processors that the program may use |
+| `parallel_count_processors()` | counts the processors that the program may use, and keeps the number |
 | `parallel_job_function` | the type of your job for one item |
 | `parallel_block_job_function` | the type of your job for a block of items |
 | `parallel_create_workspace_function` | the type of your function that makes a workspace |
@@ -378,13 +382,14 @@ second one:
 | `enum parallel_status` | how the run ended |
 | `parallel_status_text()` | the sentence for a status |
 | `PARALLEL_MOST_WORKERS` | the most workers of a run, 1,024 |
+| `PARALLEL_ALL_PROCESSORS` | the limit for as many workers as processors, 0 |
 
 [UPGRADING.md](UPGRADING.md) says what a program has to change for each new major version.
 
 ## How it is built
 
-Five files in `src/` share the work. `parallel.c` calls `items.c` and `workers.c`, and the other two
-stand alone:
+Five files in `src/` share the work. `parallel.c` calls `items.c`, `workers.c` and `processors.c`,
+and the last one stands alone:
 
 | File | What it does |
 |---|---|
