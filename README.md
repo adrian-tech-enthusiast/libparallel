@@ -5,13 +5,15 @@
 | ![C11](.github/language.svg) | [![coverage](.github/coverage.svg)](https://github.com/adrian-tech-enthusiast/libparallel/actions/workflows/unit-tests.yml) |
 
 A C library to run one job for many items on several threads. You give it a function and the number
-of items, and it calls the function once for each of them. Its threads are those of C11.
+of items, and it calls the function once for each of them, or for each block of them. Its threads
+are those of C11.
 
 ## Features
 
 - **One function:** no pool to create, no queue to fill, and nothing to clean up.
 - **Every core stays busy:** a worker that is ready takes the next item, so long and short items
   mix well.
+- **Small items come in blocks:** a job can take many of them at once, and the library cuts them.
 - **The same results for every number of workers,** as long as a job uses only its item.
 - **It says how far it is:** a function of yours hears after each item how many are done, with one
   call at a time.
@@ -78,9 +80,9 @@ repository, run `.github/build.sh`, and then `sudo .github/build.sh install`, wh
 
 ### Example: count in blocks
 
-Each item is a block of numbers, and each one has its own place for its result. So no job needs a
-lock, and the sum is the same for every number of workers. After each quarter, the program says how
-far it is.
+To look at one number takes less than a microsecond, so each job takes a block of them. Each block
+has its own place for its result. So no job needs a lock, and the sum is the same for every number
+of workers. After each quarter, the program says how far it is.
 
 ```c
 #include <stdbool.h>
@@ -88,38 +90,38 @@ far it is.
 #include <stdlib.h>
 #include <parallel.h>
 
-#define BLOCK_COUNT 100
+#define NUMBER_COUNT 1000000
 #define BLOCK_SIZE 10000
 
-// Count the primes of one block of numbers. Each item has its own place in the array.
-static int count_primes(void *context, size_t item, void *workspace) {
+// Count the primes of one block of numbers. Each block has its own place in the array.
+static int count_primes(void *context, size_t first_item, size_t item_count, void *workspace) {
   int *counts = context;
   (void)workspace;
-  size_t start = item * BLOCK_SIZE;
-  for (size_t number = start; number < start + BLOCK_SIZE; number++) {
+  for (size_t number = first_item; number < first_item + item_count; number++) {
     bool is_prime = (number >= 2);
     for (size_t i = 2; i * i <= number && is_prime; i++) {
       is_prime = (number % i != 0);
     }
-    counts[item] += is_prime ? 1 : 0;
+    counts[first_item / BLOCK_SIZE] += is_prime ? 1 : 0;
   }
   return 0;
 }
 
-// Print a line after each quarter of the blocks. There is one call at a time.
+// Print a line after each quarter of the numbers. There is one call at a time.
 static void show_progress(void *context, size_t done_count) {
   (void)context;
-  if (done_count % (BLOCK_COUNT / 4) == 0) {
-    printf("%zu of %d blocks are done.\n", done_count, BLOCK_COUNT);
+  if (done_count % (NUMBER_COUNT / 4) == 0) {
+    printf("%zu of %d numbers are done.\n", done_count, NUMBER_COUNT);
   }
 }
 
 int main(void) {
-  static int counts[BLOCK_COUNT];
+  static int counts[NUMBER_COUNT / BLOCK_SIZE];
   const struct parallel_request request = {
-    .job = count_primes,
+    .block_job = count_primes,
+    .block_size = BLOCK_SIZE,
     .context = counts,
-    .item_count = BLOCK_COUNT,
+    .item_count = NUMBER_COUNT,
     .worker_limit = parallel_count_processors(),
     .item_done = show_progress,
   };
@@ -131,7 +133,7 @@ int main(void) {
   }
 
   int sum = 0;
-  for (size_t i = 0; i < BLOCK_COUNT; i++) {
+  for (size_t i = 0; i < NUMBER_COUNT / BLOCK_SIZE; i++) {
     sum += counts[i];
   }
   printf("%d primes below 1,000,000.\n", sum);
@@ -142,10 +144,10 @@ int main(void) {
 It prints:
 
 ```text
-25 of 100 blocks are done.
-50 of 100 blocks are done.
-75 of 100 blocks are done.
-100 of 100 blocks are done.
+250000 of 1000000 numbers are done.
+500000 of 1000000 numbers are done.
+750000 of 1000000 numbers are done.
+1000000 of 1000000 numbers are done.
 78498 primes below 1,000,000.
 ```
 
@@ -288,7 +290,7 @@ It prints:
   |---|---|
   | `PARALLEL_OK` | each item is done |
   | `PARALLEL_JOB_FAILED` | a job failed: `failed_item` and `failed_status` say which one, and what it returned |
-  | `PARALLEL_BAD_ARGUMENT` | the request is wrong: it has no job, only one of the two functions for the workspaces, or a limit of workers that is 0 or too large |
+  | `PARALLEL_BAD_ARGUMENT` | the request is wrong: it has no job or both, a block size that doesn't fit to its job, only one of the two functions for the workspaces, or a limit of workers that is 0 or too large |
   | `PARALLEL_NO_MEMORY` | there is no memory for the list of workers |
   | `PARALLEL_NO_WORKSPACE` | `.create_workspace` gave no workspace for one of the workers |
   | `PARALLEL_NO_LOCK` | the system gives no lock for the items |
@@ -306,14 +308,18 @@ It prints:
   1, and the log has a warning.
 - **After a failure,** no further item starts, and the jobs that are running come to their end. Each
   item below `failed_item` is done, and went well. Of those above it, some can be done.
+- **For small items, take blocks:** `.block_job` and `.block_size` stand in the place of `.job`. A
+  block job gets its first item and how many there are. The last block has what is left. When a
+  block fails, `failed_item` is its first item.
 - **To show the progress,** give a function in `.item_done`. It gets how many items are done: 1, 2,
-  3 and so on, with one call at a time. The calls come from different threads. The other workers
-  wait for it, so a function that takes long slows down the run.
+  3 and so on, or the whole block more each time. There is one call at a time. The calls come from
+  different threads. The other workers wait for it, so a function that takes long slows down the
+  run.
 - **What several jobs share** while they run needs the atomic types of C11, or a lock. Their results
   can be read without one when `parallel_run()` has returned.
 - **The workspaces** are made one after the other before the first job, by the thread that calls
   `parallel_run()`. It frees them after the last job, also when one has failed. There are never more
-  than workers: 3 items need 3 at most.
+  than items or blocks: 3 items need 3 at most.
 - **To keep the workspaces for several runs,** make them yourself. `.create_workspace` hands out one
   of them, and `.destroy_workspace` frees nothing.
 - **A result must not depend on the worker:** which one gets which item is different each time. So
@@ -335,7 +341,7 @@ It prints:
   | 16 | 0.23 ms |
 
   So a run is worth it when its items take some milliseconds together. When a single item takes less
-  than a microsecond, put many of them into one.
+  than a microsecond, let each job do a block of them.
 
 ### Compiling
 
@@ -360,13 +366,14 @@ second one:
 
 | Name | What it is |
 |---|---|
-| `parallel_run()` | runs a job once for each item, and waits for the end |
+| `parallel_run()` | runs a job once for each item or block of items, and waits for the end |
 | `parallel_count_processors()` | counts the processors that the program may use |
-| `parallel_job_function` | the type of your job |
+| `parallel_job_function` | the type of your job for one item |
+| `parallel_block_job_function` | the type of your job for a block of items |
 | `parallel_create_workspace_function` | the type of your function that makes a workspace |
 | `parallel_destroy_workspace_function` | the type of your function that frees it |
 | `parallel_done_function` | the type of your function that hears how many items are done |
-| `struct parallel_request` | what to do: the job, its context, the number of items, how many workers there may be, the two functions for their workspaces, and the one that hears how many items are done |
+| `struct parallel_request` | what to do: the job, its context, the number of items, the size of a block, how many workers there may be, the two functions for their workspaces, and the one that hears how many items are done |
 | `struct parallel_report` | how it went: the number of workers, and the item that failed |
 | `enum parallel_status` | how the run ended |
 | `parallel_status_text()` | the sentence for a status |
@@ -390,9 +397,10 @@ stand alone:
 So this happens in `parallel_run()` with 100 items and 4 workers: `parallel.c` looks at the
 request, gets the list of the four workers from `workers.c`, and starts three threads. The calling
 thread is the first worker, and works too. Each worker asks `items.c` for an item, calls your job
-with it, and comes back for the next one. When a job fails, `items.c` keeps the item, and has none
-for anybody after that. When all workers are done, `parallel.c` takes the failure from `items.c`,
-if there is one. Then `workers.c` gives the workspaces back, and the run is over.
+with it, and comes back for the next one. With a block job, it asks for the next block. When a job
+fails, `items.c` keeps the item, and has none for anybody after that. When all workers are done,
+`parallel.c` takes the failure from `items.c`, if there is one. Then `workers.c` gives the
+workspaces back, and the run is over.
 
 An item is taken under a lock, which also asks for a failure. Without it, a worker could have item 5
 in its hand, and leave it out because item 6 has just failed. The report would then name item 6,

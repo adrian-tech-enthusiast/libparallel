@@ -67,6 +67,27 @@
 typedef int (*parallel_job_function)(void *context, size_t item, void *workspace);
 
 /**
+ * Do the work of several items that follow each other. It is for items that are so small that
+ * asking for each one would take longer than its work.
+ *
+ * What the comment of parallel_job_function says is true here too.
+ *
+ * @param void *context
+ *   The context of the request. All workers share it.
+ * @param size_t first_item
+ *   The first item. It is a multiple of the block size.
+ * @param size_t item_count
+ *   How many items there are, at least 1. This is the block size, but for the last block, which has
+ *   what is left.
+ * @param void *workspace
+ *   The workspace of this worker. NULL when the request makes none.
+ *
+ * @return int
+ *   0 on success. Any other number is a failure of the whole block, and no further one starts.
+ */
+typedef int (*parallel_block_job_function)(void *context, size_t first_item, size_t item_count, void *workspace);
+
+/**
  * Make the workspace of one worker.
  *
  * It is called once for each worker, one after the other, before the first job. All calls come
@@ -112,8 +133,9 @@ typedef void (*parallel_destroy_workspace_function)(void *context, void *workspa
  * @param void *context
  *   The context of the request.
  * @param size_t done_count
- *   How many items are done: 1 at the first call, and 1 more at each further one. An item that
- *   failed is none of them, and has no call.
+ *   How many items are done: 1 at the first call, and 1 more at each further one. With blocks, it
+ *   is the whole block more each time. An item or a block that failed is not counted, and has no
+ *   call.
  */
 typedef void (*parallel_done_function)(void *context, size_t done_count);
 
@@ -123,7 +145,7 @@ typedef void (*parallel_done_function)(void *context, size_t done_count);
 struct parallel_request {
 
   /**
-   * The job.
+   * The job for one item. NULL when there is a block job: a request has one of the two.
    *
    * @var parallel_job_function job.
    */
@@ -145,8 +167,8 @@ struct parallel_request {
 
   /**
    * How many workers there may be, from 1 to PARALLEL_MOST_WORKERS. There are never more
-   * workers than items. parallel_count_processors() gives a good number for work that only
-   * calculates.
+   * workers than items, or than blocks. parallel_count_processors() gives a good number for work
+   * that only calculates.
    *
    * @var size_t worker_limit.
    */
@@ -172,6 +194,20 @@ struct parallel_request {
    * @var parallel_done_function item_done.
    */
   parallel_done_function item_done;
+
+  /**
+   * The job for a block of items. NULL when there is a job for one item.
+   *
+   * @var parallel_block_job_function block_job.
+   */
+  parallel_block_job_function block_job;
+
+  /**
+   * How many items a block has: at least 1 with a block job, and 0 without one.
+   *
+   * @var size_t block_size.
+   */
+  size_t block_size;
 };
 
 /**
@@ -189,15 +225,15 @@ struct parallel_report {
   size_t worker_count;
 
   /**
-   * After PARALLEL_JOB_FAILED, the lowest item whose job failed. It is the same for every number
-   * of workers, and each item below it is done.
+   * After PARALLEL_JOB_FAILED, the lowest item whose job failed, or the first item of the lowest
+   * block. It is the same for every number of workers, and each item below it is done.
    *
    * @var size_t failed_item.
    */
   size_t failed_item;
 
   /**
-   * What the job of this item returned. 0 when none failed.
+   * What the job of this item or block returned. 0 when none failed.
    *
    * @var int failed_status.
    */
@@ -205,7 +241,8 @@ struct parallel_report {
 };
 
 /**
- * Run a job once for each item, and wait until all workers have come to their end.
+ * Run a job once for each item or for each block of items, and wait until all workers have come to
+ * their end.
  *
  * When the system gives fewer threads than there may be, that is no failure: the workers that
  * there are do all the items, and the log has a warning with their number.

@@ -23,3 +23,8 @@ The compiler finds nothing here:
   items are done, and you get only the status.
 - **The statuses have a header of their own,** `parallel_status_codes.h`. `parallel.h` includes it, so
   copy both when you install the library by hand.
+
+These are new, and can make your program shorter:
+
+- **`.block_job` and `.block_size`** cut many small items into blocks.
+- **`.item_done`** hears how many items are done.

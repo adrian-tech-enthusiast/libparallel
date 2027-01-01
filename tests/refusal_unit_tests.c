@@ -124,6 +124,47 @@ static size_t test_wrong_requests(void) {
 }
 
 /**
+ * Count a block job that should never have started.
+ *
+ * @param void *context
+ *   The count, an int.
+ * @param size_t first_item
+ *   Not used.
+ * @param size_t item_count
+ *   Not used.
+ * @param void *workspace
+ *   Not used.
+ *
+ * @return int
+ *   0.
+ */
+static int count_block_job(void *context, size_t first_item, size_t item_count, void *workspace) {
+  int *job_count = context;
+  (void)first_item;
+  (void)item_count;
+  (void)workspace;
+  (*job_count)++;
+  return 0;
+}
+
+/**
+ * Refuse the requests whose job and block size don't fit together.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_wrong_blocks(void) {
+  int job_count = 0;
+  struct parallel_request request = {.job = count_job, .context = &job_count, .item_count = 5, .worker_limit = 1, .block_job = count_block_job, .block_size = 2};
+  size_t failure_count = check_refusal("two jobs", &request, &job_count, PARALLEL_BAD_ARGUMENT, "ERROR parallel: parallel_run() needs a job for one item or one for a block, and not both.\n");
+  request.job = NULL;
+  request.block_size = 0;
+  failure_count += check_refusal("a block job without a block size", &request, &job_count, PARALLEL_BAD_ARGUMENT, "ERROR parallel: parallel_run() needs a block size of at least 1 for a block job.\n");
+  request = (struct parallel_request){.job = count_job, .context = &job_count, .item_count = 5, .worker_limit = 1, .block_size = 1};
+  return failure_count + check_refusal("a block size without a block job", &request, &job_count, PARALLEL_BAD_ARGUMENT, "ERROR parallel: parallel_run() takes a block size only with a block job.\n");
+}
+
+/**
  * Run without a place for the report: a run that goes well, one that fails, and a wrong one.
  *
  * @return size_t
@@ -178,6 +219,7 @@ static size_t test_missing_means(void) {
 /** {@inheritdoc} */
 size_t run_refusal_unit_tests(void) {
   size_t failure_count = test_wrong_requests();
+  failure_count += test_wrong_blocks();
   failure_count += test_without_report();
   return failure_count + test_missing_means();
 }

@@ -32,6 +32,25 @@
 #define LINE_SIZE 120
 
 /**
+ * Do the job of one item, or of a block of them.
+ *
+ * @param const struct parallel_worker *worker
+ *   The worker that does it.
+ * @param const struct parallel_block *block
+ *   The items.
+ *
+ * @return int
+ *   What the job returned: 0, or any other number for a failure.
+ */
+static int do_block(const struct parallel_worker *worker, const struct parallel_block *block) {
+  const struct parallel_request *request = worker->request;
+  if (request->block_job != NULL) {
+    return request->block_job(request->context, block->first_item, block->item_count, worker->workspace);
+  }
+  return request->job(request->context, block->first_item, worker->workspace);
+}
+
+/**
  * Do jobs until no item is left: what each worker runs.
  *
  * @param void *context
@@ -43,13 +62,13 @@
 static int do_jobs(void *context) {
   const struct parallel_worker *worker = context;
   const struct parallel_request *request = worker->request;
-  size_t item = 0;
-  while (parallel_internal_items_take(worker->items, &item)) {
-    int status = request->job(request->context, item, worker->workspace);
+  struct parallel_block block = {.item_count = 0};
+  while (parallel_internal_items_take(worker->items, &block)) {
+    int status = do_block(worker, &block);
     if (status == 0) {
-      parallel_internal_items_finish(worker->items, request);
+      parallel_internal_items_finish(worker->items, request, block.item_count);
     } else {
-      parallel_internal_items_fail(worker->items, item, status);
+      parallel_internal_items_fail(worker->items, block.first_item, status);
     }
   }
   return 0;
@@ -132,6 +151,34 @@ static enum parallel_status refuse(enum parallel_status status, const char *reas
 }
 
 /**
+ * Look for a function that is missing, and for a number without its function.
+ *
+ * @param const struct parallel_request *request
+ *   The request. It may be NULL.
+ *
+ * @return const char*
+ *   What is wrong, a whole sentence. NULL when all of it fits together.
+ */
+static const char* find_mistake(const struct parallel_request *request) {
+  if (request == NULL || (request->job == NULL && request->block_job == NULL)) {
+    return "parallel_run() needs a request with a job.";
+  }
+  if (request->job != NULL && request->block_job != NULL) {
+    return "parallel_run() needs a job for one item or one for a block, and not both.";
+  }
+  if (request->block_job != NULL && request->block_size == 0) {
+    return "parallel_run() needs a block size of at least 1 for a block job.";
+  }
+  if (request->job != NULL && request->block_size != 0) {
+    return "parallel_run() takes a block size only with a block job.";
+  }
+  if ((request->create_workspace == NULL) != (request->destroy_workspace == NULL)) {
+    return "parallel_run() needs both functions for the workspaces, or none.";
+  }
+  return NULL;
+}
+
+/**
  * Look whether a request is right, before anything else is done.
  *
  * @param const struct parallel_request *request
@@ -141,11 +188,9 @@ static enum parallel_status refuse(enum parallel_status status, const char *reas
  *   PARALLEL_OK, or PARALLEL_BAD_ARGUMENT with a line in the log.
  */
 static enum parallel_status check_request(const struct parallel_request *request) {
-  if (request == NULL || request->job == NULL) {
-    return refuse(PARALLEL_BAD_ARGUMENT, "parallel_run() needs a request with a job.");
-  }
-  if ((request->create_workspace == NULL) != (request->destroy_workspace == NULL)) {
-    return refuse(PARALLEL_BAD_ARGUMENT, "parallel_run() needs both functions for the workspaces, or none.");
+  const char *mistake = find_mistake(request);
+  if (mistake != NULL) {
+    return refuse(PARALLEL_BAD_ARGUMENT, mistake);
   }
   if (request->worker_limit == 0 || request->worker_limit > PARALLEL_MOST_WORKERS) {
     char line[LINE_SIZE];
@@ -154,6 +199,22 @@ static enum parallel_status check_request(const struct parallel_request *request
     return PARALLEL_BAD_ARGUMENT;
   }
   return PARALLEL_OK;
+}
+
+/**
+ * Count the workers that there may be: there is no use in more of them than blocks.
+ *
+ * @param const struct parallel_request *request
+ *   The request, with at least 1 item.
+ * @param size_t block_size
+ *   How many items a worker takes at once, at least 1.
+ *
+ * @return size_t
+ *   The number, at least 1.
+ */
+static size_t count_most_workers(const struct parallel_request *request, size_t block_size) {
+  size_t block_count = ((request->item_count - 1) / block_size) + 1; // The last one can be shorter.
+  return num_smaller_size(request->worker_limit, block_count);
 }
 
 /**
@@ -168,9 +229,10 @@ static enum parallel_status check_request(const struct parallel_request *request
  *   How the run ended.
  */
 static enum parallel_status run_items(const struct parallel_request *request, struct parallel_report *report_out) {
-  size_t most_workers = num_smaller_size(request->worker_limit, request->item_count);
+  size_t block_size = (request->block_job != NULL) ? request->block_size : 1;
+  size_t most_workers = count_most_workers(request, block_size);
   struct parallel_items items;
-  enum parallel_status status = parallel_internal_items_start(&items, request->item_count);
+  enum parallel_status status = parallel_internal_items_start(&items, request->item_count, block_size);
   if (status != PARALLEL_OK) {
     return refuse(status, "parallel_run() got no lock from the system.");
   }
