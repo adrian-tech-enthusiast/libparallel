@@ -71,7 +71,7 @@ static size_t check_threads(size_t thread_count, size_t expected_workers, const 
   struct parallel_report report = {.worker_count = 0};
   const struct parallel_request request = {.job = count_items, .context = &count, .item_count = 100, .worker_limit = 8};
   struct logger_recorder recorder;
-  int recorder_status = logger_recorder_start(&recorder);
+  enum logger_status start_status = logger_recorder_start(&recorder);
   limit_threads(thread_count);
   enum parallel_status status = parallel_run(&request, &report);
   lift_thread_limit();
@@ -79,8 +79,8 @@ static size_t check_threads(size_t thread_count, size_t expected_workers, const 
   (void)snprintf(subject, sizeof(subject), "a system that gives %zu threads", thread_count);
   const char *log = logger_recorder_take(&recorder);
   size_t failure_count = unit_test_text(subject, log, expected_log);
-  recorder_status += logger_recorder_stop(&recorder);
-  failure_count += unit_test_report(subject, "the log was recorded", recorder_status == 0);
+  enum logger_status stop_status = logger_recorder_stop(&recorder);
+  failure_count += unit_test_report(subject, "the log was recorded", start_status == LOGGER_OK && stop_status == LOGGER_OK);
   int done_count = atomic_load(&count);
   bool is_right = status == PARALLEL_OK && report.worker_count == expected_workers && done_count == 100;
   return failure_count + unit_test_report(subject, "the workers that there are do all the items, and the report has their number", is_right);

@@ -302,12 +302,12 @@ static size_t check_missing(const char *subject, size_t limit, const char *expec
   const struct parallel_request request = workspace_request(&log, ITEM_COUNT, 4);
   struct parallel_report report = {.worker_count = 99, .failed_item = 99, .failed_status = 99};
   struct logger_recorder recorder;
-  int recorder_status = logger_recorder_start(&recorder);
+  enum logger_status start_status = logger_recorder_start(&recorder);
   enum parallel_status status = parallel_run(&request, &report);
   const char *text = logger_recorder_take(&recorder);
   size_t failure_count = unit_test_text(subject, text, expected_log);
-  recorder_status += logger_recorder_stop(&recorder);
-  failure_count += unit_test_report(subject, "the log was recorded", recorder_status == 0);
+  enum logger_status stop_status = logger_recorder_stop(&recorder);
+  failure_count += unit_test_report(subject, "the log was recorded", start_status == LOGGER_OK && stop_status == LOGGER_OK);
   failure_count += check_log(subject, &log, limit);
   size_t begun_count = atomic_load(&log.begun_count);
   bool is_empty = report.worker_count == 0 && report.failed_item == 0 && report.failed_status == 0;
@@ -326,7 +326,7 @@ static size_t test_half_requests(void) {
   struct parallel_request request = workspace_request(&log, ITEM_COUNT, 4);
   request.destroy_workspace = NULL;
   struct logger_recorder recorder;
-  int recorder_status = logger_recorder_start(&recorder);
+  enum logger_status start_status = logger_recorder_start(&recorder);
   enum parallel_status status = parallel_run(&request, NULL);
   const char *text = logger_recorder_take(&recorder);
   size_t failure_count = unit_test_text("no function that takes a workspace back", text, expected_log);
@@ -338,8 +338,8 @@ static size_t test_half_requests(void) {
   failure_count += unit_test_text("no function that makes a workspace", text, expected_log);
   size_t begun_count = atomic_load(&log.begun_count);
   failure_count += unit_test_report("no function that makes a workspace", "the run is refused, and no job starts", status == PARALLEL_BAD_ARGUMENT && begun_count == 0 && log.mistake_count == 0);
-  recorder_status += logger_recorder_stop(&recorder);
-  return failure_count + unit_test_report("only one of the two functions", "the log was recorded", recorder_status == 0);
+  enum logger_status stop_status = logger_recorder_stop(&recorder);
+  return failure_count + unit_test_report("only one of the two functions", "the log was recorded", start_status == LOGGER_OK && stop_status == LOGGER_OK);
 }
 
 /**

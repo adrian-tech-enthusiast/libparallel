@@ -95,19 +95,19 @@ static size_t check_count(const char *name, const char *status_text, const char 
   size_t open_file_count = 0;
   size_t failure_count = unit_test_count_open_files(&open_file_count);
   struct logger_recorder recorder;
-  int start_status = logger_recorder_start(&recorder);
+  enum logger_status start_status = logger_recorder_start(&recorder);
   plan_processor_files(status_text, online_text);
   size_t count = parallel_internal_count_processors();
   leave_processor_files();
   const char *log = logger_recorder_take(&recorder);
   failure_count += unit_test_text(name, log, (expected_count == 0) ? UNKNOWN_LOG : "");
-  int stop_status = logger_recorder_stop(&recorder);
+  enum logger_status stop_status = logger_recorder_stop(&recorder);
   size_t right_count = (expected_count == 0) ? 1 : expected_count;
   failure_count += unit_test_report(name, "the number is right", count == right_count);
   size_t left_file_count = 0;
   failure_count += unit_test_count_open_files(&left_file_count);
   bool is_closed = (left_file_count == open_file_count);
-  return failure_count + unit_test_report(name, "the log was recorded, and each file is closed", start_status == 0 && stop_status == 0 && is_closed);
+  return failure_count + unit_test_report(name, "the log was recorded, and each file is closed", start_status == LOGGER_OK && stop_status == LOGGER_OK && is_closed);
 }
 
 /**
@@ -138,6 +138,7 @@ static size_t test_lists(void) {
     {"a list without its end", "0-3", "0-3", 0},
     {"a range without its last one", "0-", "0-3\n", 0},
     {"a range that goes down behind a right entry", "0,3-1", "0-3\n", 0},
+    {"a range that goes down in front of a right entry", "5-3,8", "0-31\n", 0},
     {"a list that ends with a comma", "0-1,", "0-3\n", 0},
     {"no number", "all", "0-3\n", 0},
     {"a sign", "0--1", "0-3\n", 0},
@@ -166,6 +167,7 @@ static size_t test_thread_files(void) {
   size_t failure_count = check_count("no file about the thread", NULL, "0-3\n", 0);
   failure_count += check_count("an empty file about the thread", "", "0-3\n", 0);
   failure_count += check_count("no list in the file about the thread", "Name:\tprogram\nCpus_allowed:\tf\n", "0-3\n", 0);
+  failure_count += check_count("another list as the last line of the file about the thread", "Name:\tprogram\nMems_allowed_list:\t0-7\n", "0-3\n", 0);
   failure_count += check_count("a list at the end of the file about the thread", "Name:\tprogram\nCpus_allowed_list:\t0-2\n", "0-3\n", 3);
 
   // A process can be in thousands of groups, and they stand in one line in front of the list.
@@ -195,13 +197,13 @@ static size_t test_thread_files(void) {
  */
 static size_t test_this_computer(void) {
   struct logger_recorder recorder;
-  int start_status = logger_recorder_start(&recorder);
+  enum logger_status start_status = logger_recorder_start(&recorder);
   size_t count = parallel_internal_count_processors();
   const char *log = logger_recorder_take(&recorder);
   size_t failure_count = unit_test_text("the processors of this computer", log, "");
-  int stop_status = logger_recorder_stop(&recorder);
+  enum logger_status stop_status = logger_recorder_stop(&recorder);
   failure_count += unit_test_report("the processors of this computer", "a run may have as many workers", count >= 1 && count <= PARALLEL_MOST_WORKERS);
-  return failure_count + unit_test_report("the processors of this computer", "the log was recorded", start_status == 0 && stop_status == 0);
+  return failure_count + unit_test_report("the processors of this computer", "the log was recorded", start_status == LOGGER_OK && stop_status == LOGGER_OK);
 }
 
 /**
@@ -253,7 +255,7 @@ static size_t check_all_processors(const char *subject, size_t item_count, size_
  */
 static size_t test_kept_count(void) {
   struct logger_recorder recorder;
-  int start_status = logger_recorder_start(&recorder);
+  enum logger_status start_status = logger_recorder_start(&recorder);
   plan_processor_files("Cpus_allowed_list:\t0-2\n", "0-7\n");
   size_t failure_count = check_all_processors("a run that is the first to ask for the processors", 10, 3);
   plan_processor_files("Cpus_allowed_list:\t0-4\n", "0-7\n");
@@ -266,8 +268,8 @@ static size_t test_kept_count(void) {
   leave_processor_files();
   const char *log = logger_recorder_take(&recorder);
   failure_count += unit_test_text("the log of these runs", log, "");
-  int stop_status = logger_recorder_stop(&recorder);
-  return failure_count + unit_test_report("the log of these runs", "it was recorded", start_status == 0 && stop_status == 0);
+  enum logger_status stop_status = logger_recorder_stop(&recorder);
+  return failure_count + unit_test_report("the log of these runs", "it was recorded", start_status == LOGGER_OK && stop_status == LOGGER_OK);
 }
 
 /** {@inheritdoc} */
