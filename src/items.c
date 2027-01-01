@@ -42,6 +42,17 @@ bool parallel_internal_items_take(struct parallel_items *items, size_t *item_out
 }
 
 /** {@inheritdoc} */
+void parallel_internal_items_finish(struct parallel_items *items, const struct parallel_request *request) {
+  if (request->item_done == NULL) {
+    return;
+  }
+  (void)mtx_lock(&items->lock); // A lock that is there can't be refused.
+  items->done_count++;
+  request->item_done(request->context, items->done_count);
+  (void)mtx_unlock(&items->lock); // This thread has it.
+}
+
+/** {@inheritdoc} */
 void parallel_internal_items_fail(struct parallel_items *items, size_t item, int status) {
   (void)mtx_lock(&items->lock); // A lock that is there can't be refused.
   if (items->failed_status == 0 || item < items->failed_item) {

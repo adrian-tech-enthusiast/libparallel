@@ -46,7 +46,9 @@ static int do_jobs(void *context) {
   size_t item = 0;
   while (parallel_internal_items_take(worker->items, &item)) {
     int status = request->job(request->context, item, worker->workspace);
-    if (status != 0) {
+    if (status == 0) {
+      parallel_internal_items_finish(worker->items, request);
+    } else {
       parallel_internal_items_fail(worker->items, item, status);
     }
   }

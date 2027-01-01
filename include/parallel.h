@@ -102,6 +102,22 @@ typedef void* (*parallel_create_workspace_function)(void *context);
 typedef void (*parallel_destroy_workspace_function)(void *context, void *workspace);
 
 /**
+ * Hear how many items are done, such as to show the progress.
+ *
+ * There is one call at a time, also when several workers are ready at once. So the function needs
+ * no lock for what it alone uses, and the numbers come in their order. The calls come from
+ * different threads, and each one is made by the worker that has just done an item. The others
+ * wait for it, so a function that takes long slows down the run.
+ *
+ * @param void *context
+ *   The context of the request.
+ * @param size_t done_count
+ *   How many items are done: 1 at the first call, and 1 more at each further one. An item that
+ *   failed is none of them, and has no call.
+ */
+typedef void (*parallel_done_function)(void *context, size_t done_count);
+
+/**
  * What a run has to do.
  */
 struct parallel_request {
@@ -149,6 +165,13 @@ struct parallel_request {
    * @var parallel_destroy_workspace_function destroy_workspace.
    */
   parallel_destroy_workspace_function destroy_workspace;
+
+  /**
+   * Hears how many items are done. NULL when nobody wants to know.
+   *
+   * @var parallel_done_function item_done.
+   */
+  parallel_done_function item_done;
 };
 
 /**
