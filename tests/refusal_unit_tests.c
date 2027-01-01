@@ -164,6 +164,91 @@ static size_t test_wrong_blocks(void) {
 }
 
 /**
+ * Make no workspace: a request with a list has no use for this function.
+ *
+ * @param void *context
+ *   Not used.
+ *
+ * @return void*
+ *   NULL.
+ */
+static void* make_nothing(void *context) {
+  (void)context;
+  return NULL;
+}
+
+/**
+ * Take no workspace back.
+ *
+ * @param void *context
+ *   Not used.
+ * @param void *workspace
+ *   Not used.
+ */
+static void free_nothing(void *context, void *workspace) {
+  (void)context;
+  (void)workspace;
+}
+
+/**
+ * Refuse a request for the size and the count of its list of workspaces.
+ *
+ * @param const char *subject
+ *   What is wrong with them.
+ * @param void *workspaces
+ *   The list, or NULL.
+ * @param size_t workspace_size
+ *   The bytes of a place.
+ * @param size_t workspace_count
+ *   How many places there are.
+ * @param const char *expected_log
+ *   What the log has to say.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t check_wrong_list(const char *subject, void *workspaces, size_t workspace_size, size_t workspace_count, const char *expected_log) {
+  int job_count = 0;
+  const struct parallel_request request = {
+    .job = count_job,
+    .context = &job_count,
+    .item_count = 5,
+    .worker_limit = 1,
+    .workspaces = workspaces,
+    .workspace_size = workspace_size,
+    .workspace_count = workspace_count,
+  };
+  return check_refusal(subject, &request, &job_count, PARALLEL_BAD_ARGUMENT, expected_log);
+}
+
+/**
+ * Refuse the requests whose list of workspaces is wrong.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_wrong_lists(void) {
+  static const char no_list[] = "ERROR parallel: parallel_run() takes a size and a count of workspaces only with their list.\n";
+  static const char no_size[] = "ERROR parallel: parallel_run() needs the size and the count of its list of workspaces, each at least 1.\n";
+  static const char too_large[] = "ERROR parallel: parallel_run() needs a list of workspaces that fits into the memory.\n";
+  int places[2] = {0};
+  size_t failure_count = check_wrong_list("a list that got no memory", NULL, sizeof(places[0]), 2, no_list);
+  failure_count += check_wrong_list("a size without a list", NULL, sizeof(places[0]), 0, no_list);
+  failure_count += check_wrong_list("a count without a list", NULL, 0, 2, no_list);
+  failure_count += check_wrong_list("a list without a size", places, 0, 2, no_size);
+  failure_count += check_wrong_list("a list without a count", places, sizeof(places[0]), 0, no_size);
+  failure_count += check_wrong_list("a count of places that went below 0", places, 1, SIZE_MAX, too_large);
+  failure_count += check_wrong_list("places that are too many together", places, sizeof(places[0]), ((size_t)PTRDIFF_MAX / sizeof(places[0])) + 1, too_large);
+  int job_count = 0;
+  struct parallel_request request = {.job = count_job, .context = &job_count, .item_count = 5, .worker_limit = 1, .create_workspace = make_nothing, .destroy_workspace = free_nothing};
+  request.workspaces = places;
+  request.workspace_size = sizeof(places[0]);
+  request.workspace_count = 2;
+  failure_count += check_refusal("a list and the functions", &request, &job_count, PARALLEL_BAD_ARGUMENT, "ERROR parallel: parallel_run() needs a list of workspaces or the functions that make them, and not both.\n");
+  return failure_count + unit_test_report("the refused lists", "nobody wrote into them", places[0] == 0 && places[1] == 0);
+}
+
+/**
  * Run without a place for the report: a run that goes well, one that fails, and a wrong one.
  *
  * @return size_t
@@ -219,6 +304,7 @@ static size_t test_missing_means(void) {
 size_t run_refusal_unit_tests(void) {
   size_t failure_count = test_wrong_requests();
   failure_count += test_wrong_blocks();
+  failure_count += test_wrong_lists();
   failure_count += test_without_report();
   return failure_count + test_missing_means();
 }
