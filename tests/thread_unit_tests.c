@@ -39,16 +39,16 @@
  *   The count, an atomic_int.
  * @param size_t item
  *   Not used.
- * @param size_t worker
+ * @param void *workspace
  *   Not used.
  *
  * @return int
  *   0.
  */
-static int count_items(void *context, size_t item, size_t worker) {
+static int count_items(void *context, size_t item, void *workspace) {
   atomic_int *count = context;
   (void)item;
-  (void)worker;
+  (void)workspace;
   atomic_fetch_add(count, 1);
   return 0;
 }

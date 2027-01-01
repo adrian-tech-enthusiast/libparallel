@@ -41,8 +41,8 @@ enum parallel_status {
   PARALLEL_JOB_FAILED = 1,
 
   /**
-   * The request is wrong: it is NULL or has no job, or its limit is 0 or more than
-   * PARALLEL_MOST_WORKERS.
+   * The request is wrong: it is NULL or has no job, it has only one of the two functions for the
+   * workspaces, or its limit is 0 or more than PARALLEL_MOST_WORKERS.
    */
   PARALLEL_BAD_ARGUMENT = 2,
 
@@ -52,9 +52,14 @@ enum parallel_status {
   PARALLEL_NO_MEMORY = 3,
 
   /**
+   * The function of the request gave no workspace for one of the workers.
+   */
+  PARALLEL_NO_WORKSPACE = 4,
+
+  /**
    * The system gives no lock for the items.
    */
-  PARALLEL_NO_LOCK = 4,
+  PARALLEL_NO_LOCK = 5,
 };
 
 /**

@@ -29,6 +29,7 @@
 #include "status_unit_tests.h"
 #include "thread_unit_tests.h"
 #include "worker_unit_tests.h"
+#include "workspace_unit_tests.h"
 
 /**
  * Run every group of tests.
@@ -41,7 +42,8 @@ int main(void) {
     {"the hand-out of the items", run_handout_unit_tests, NULL},
     {"the items", run_item_unit_tests, NULL},
     {"the first failure", run_failure_unit_tests, NULL},
-    {"the number of a worker", run_worker_unit_tests, NULL},
+    {"the workers", run_worker_unit_tests, NULL},
+    {"the workspaces", run_workspace_unit_tests, NULL},
     {"fewer threads", run_thread_unit_tests, NULL},
     {"a refused run", run_refusal_unit_tests, NULL},
     {"the sentences of the statuses", run_status_unit_tests, NULL},

@@ -10,7 +10,12 @@ The compiler finds each of these places:
 |---|---|
 | `PARALLEL_COMPLETE` | `PARALLEL_OK` |
 | `PARALLEL_FAILED` | `PARALLEL_JOB_FAILED` |
-| `PARALLEL_REFUSED` | `PARALLEL_BAD_ARGUMENT`, `PARALLEL_NO_MEMORY` or `PARALLEL_NO_LOCK`. A program that doesn't ask for the reason compares with the other two: `status != PARALLEL_OK && status != PARALLEL_JOB_FAILED` |
+| `PARALLEL_REFUSED` | `PARALLEL_BAD_ARGUMENT`, `PARALLEL_NO_MEMORY`, `PARALLEL_NO_WORKSPACE` or `PARALLEL_NO_LOCK`. A program that doesn't ask for the reason compares with the other two: `status != PARALLEL_OK && status != PARALLEL_JOB_FAILED` |
+| a job with the number of its worker: `int job(void *context, size_t item, size_t worker)` | a job with its workspace: `int job(void *context, size_t item, void *workspace)` |
+| a list of workspaces in the context, and `list[worker]` in the job | `.create_workspace` and `.destroy_workspace` in the request, and the argument `workspace` in the job |
+
+An old compiler only warns of a job with the wrong arguments. Look at each of these warnings: the
+number of the worker would be read from a pointer.
 
 The compiler finds nothing here:
 

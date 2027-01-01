@@ -129,16 +129,16 @@ static int do_higher_item(struct failing_run *run) {
  *   The struct failing_run.
  * @param size_t item
  *   The item.
- * @param size_t worker
+ * @param void *workspace
  *   Not used.
  *
  * @return int
  *   0 for the items below the lowest one that fails, and 3 for this one; 5 when it waited for a
  *   higher one that never failed. do_higher_item() says what the others return.
  */
-static int do_or_fail(void *context, size_t item, size_t worker) {
+static int do_or_fail(void *context, size_t item, void *workspace) {
   struct failing_run *run = context;
-  (void)worker;
+  (void)workspace;
   if (item < run->lowest_item) {
     run->done_counts[item]++;
     return 0;
@@ -260,15 +260,15 @@ static size_t test_stop(void) {
  *   Not used.
  * @param size_t item
  *   The item.
- * @param size_t worker
+ * @param void *workspace
  *   Not used.
  *
  * @return int
  *   -1 for item 2, otherwise 0.
  */
-static int fail_below_zero(void *context, size_t item, size_t worker) {
+static int fail_below_zero(void *context, size_t item, void *workspace) {
   (void)context;
-  (void)worker;
+  (void)workspace;
   return (item == 2) ? -1 : 0;
 }
 
@@ -292,15 +292,15 @@ static size_t test_status_below_zero(void) {
  *   The count, an int. There is one worker only.
  * @param size_t item
  *   The item.
- * @param size_t worker
+ * @param void *workspace
  *   Not used.
  *
  * @return int
  *   0 for the items 0 and 1, otherwise -1.
  */
-static int count_and_fail(void *context, size_t item, size_t worker) {
+static int count_and_fail(void *context, size_t item, void *workspace) {
   int *started_count = context;
-  (void)worker;
+  (void)workspace;
   (*started_count)++;
   return (item < 2) ? 0 : -1;
 }

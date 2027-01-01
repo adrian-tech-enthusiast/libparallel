@@ -18,8 +18,8 @@
  * @brief Run a job for each of many items, on several threads.
  *
  * The items are numbered from 0, and the workers take them in this order. The calling thread
- * is worker 0 and works too, so one worker needs no thread. What a job calculates depends on
- * its item alone, and never on its worker: then the results are the same for every number of
+ * works too, so one worker needs no thread. What a job calculates depends on its item alone, and
+ * never on what its workspace had before: then the results are the same for every number of
  * workers.
  *
  * - The results go where the context says, such as into an array with a place for each
@@ -30,8 +30,8 @@
  *   thread that calls it, so the allocator of the program has to allow that. An arena or a pool of
  *   liballocator is for one thread at a time.
  * - A job may start a run of its own too, and that multiplies the threads.
- * - The numbers of the workers belong to one run. Each run has a worker 0, so each one needs
- *   workspaces of its own.
+ * - What a worker needs for itself, such as a large array, is its workspace. The run makes one for
+ *   each worker with a function of the request, and gives them back with another one.
  */
 
 #ifndef PARALLEL_H
@@ -57,14 +57,49 @@
  *   The context of the request. All workers share it.
  * @param size_t item
  *   The item, from 0 to the number of items minus 1. Each one comes once at most.
- * @param size_t worker
- *   The worker, from 0 to the number of workers minus 1. No two jobs of one run have the same one
- *   at the same time. So a workspace for each worker of the run needs no lock.
+ * @param void *workspace
+ *   The workspace of this worker. No two jobs have the same one at the same time, so it needs no
+ *   lock. It has what the job before left in it. NULL when the request makes none.
  *
  * @return int
  *   0 on success. Any other number is a failure, and no further item starts.
  */
-typedef int (*parallel_job_function)(void *context, size_t item, size_t worker);
+typedef int (*parallel_job_function)(void *context, size_t item, void *workspace);
+
+/**
+ * Make the workspace of one worker.
+ *
+ * It is called once for each worker, one after the other, before the first job. All calls come
+ * from the thread that called parallel_run(), so the function needs no lock, and may take its
+ * memory from an arena.
+ *
+ * A program that keeps its workspaces for several runs hands out one of them here, and frees
+ * nothing in the other function.
+ *
+ * @param void *context
+ *   The context of the request.
+ *
+ * @return void*
+ *   The workspace. NULL when there is none: then no job starts, and those that were made go to the
+ *   other function.
+ */
+typedef void* (*parallel_create_workspace_function)(void *context);
+
+/**
+ * Take the workspace of one worker back, and free it.
+ *
+ * It is called once for each workspace, after the last job, and also when a job has failed. The
+ * one that was made last comes first. All calls come from the thread that called parallel_run(), so
+ * this is the place to add up what the workers have counted. Which items a worker had is different
+ * each time. That changes no sum of whole numbers, but one of fractions can be rounded in another
+ * way.
+ *
+ * @param void *context
+ *   The context of the request.
+ * @param void *workspace
+ *   The workspace, which is never NULL.
+ */
+typedef void (*parallel_destroy_workspace_function)(void *context, void *workspace);
 
 /**
  * What a run has to do.
@@ -79,7 +114,7 @@ struct parallel_request {
   parallel_job_function job;
 
   /**
-   * What each job gets. It may be NULL.
+   * What each function of the request gets. It may be NULL.
    *
    * @var void *context.
    */
@@ -100,6 +135,20 @@ struct parallel_request {
    * @var size_t worker_limit.
    */
   size_t worker_limit;
+
+  /**
+   * Makes the workspace of a worker. NULL when the jobs need none.
+   *
+   * @var parallel_create_workspace_function create_workspace.
+   */
+  parallel_create_workspace_function create_workspace;
+
+  /**
+   * Takes a workspace back. A request has both functions or none.
+   *
+   * @var parallel_destroy_workspace_function destroy_workspace.
+   */
+  parallel_destroy_workspace_function destroy_workspace;
 };
 
 /**
@@ -151,7 +200,8 @@ struct parallel_report {
  *
  * @return enum parallel_status
  *   How the run ended: PARALLEL_OK, PARALLEL_JOB_FAILED, PARALLEL_BAD_ARGUMENT,
- *   PARALLEL_NO_MEMORY or PARALLEL_NO_LOCK. After the last three, the log has the reason.
+ *   PARALLEL_NO_MEMORY, PARALLEL_NO_WORKSPACE or PARALLEL_NO_LOCK. After the last four, the log
+ *   has the reason.
  */
 enum parallel_status parallel_run(const struct parallel_request *request, struct parallel_report *report_out);
 

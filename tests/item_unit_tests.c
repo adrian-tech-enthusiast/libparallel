@@ -47,15 +47,15 @@
  *   The counts, an array of int.
  * @param size_t item
  *   The item.
- * @param size_t worker
+ * @param void *workspace
  *   Not used.
  *
  * @return int
  *   0.
  */
-static int count_item(void *context, size_t item, size_t worker) {
+static int count_item(void *context, size_t item, void *workspace) {
   int *counts = context;
-  (void)worker;
+  (void)workspace;
   counts[item]++;
   return 0;
 }
