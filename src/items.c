@@ -18,6 +18,7 @@
  * @brief Hand out the items of a run in their order, until all are taken or one has failed.
  */
 
+#include <stdbool.h>
 #include <threads.h>
 #include "items.h"
 
@@ -29,10 +30,10 @@ int parallel_internal_items_start(struct parallel_items *items, size_t item_coun
 }
 
 /** {@inheritdoc} */
-int parallel_internal_items_take(struct parallel_items *items, size_t *item_out) {
+bool parallel_internal_items_take(struct parallel_items *items, size_t *item_out) {
   (void)mtx_lock(&items->lock); // A lock that is there can't be refused.
-  int has_item = items->failed_status == 0 && items->next_item < items->item_count;
-  if (has_item != 0) {
+  bool has_item = items->failed_status == 0 && items->next_item < items->item_count;
+  if (has_item) {
     *item_out = items->next_item;
     items->next_item++;
   }

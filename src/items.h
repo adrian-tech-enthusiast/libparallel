@@ -21,6 +21,7 @@
 #ifndef ITEMS_H
 #define ITEMS_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <threads.h>
 
@@ -89,10 +90,10 @@ int parallel_internal_items_start(struct parallel_items *items, size_t item_coun
  * @param size_t *item_out
  *   Receives the item, when there is one.
  *
- * @return int
- *   1 when there is an item, otherwise 0.
+ * @return bool
+ *   true when there is an item, otherwise false.
  */
-int parallel_internal_items_take(struct parallel_items *items, size_t *item_out);
+bool parallel_internal_items_take(struct parallel_items *items, size_t *item_out);
 
 /**
  * Keep a failure, unless a lower item has failed too.

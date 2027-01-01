@@ -21,10 +21,12 @@
  * system too, with one, with two and with all processors allowed.
  */
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <logger_recorder.h>
 #include <test.h>
+#include <test_files.h>
 #include "../include/parallel.h"
 #include "processor_unit_tests.h"
 #include "system_wrapper.h"
@@ -85,32 +87,35 @@ struct processor_case {
  * @param size_t expected_count
  *   The number, or 0 when the system doesn't say it.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int check_count(const char *name, const char *status_text, const char *online_text, size_t expected_count) {
-  int open_file_count = unit_test_count_open_files();
+static size_t check_count(const char *name, const char *status_text, const char *online_text, size_t expected_count) {
+  size_t open_file_count = 0;
+  size_t failure_count = unit_test_count_open_files(&open_file_count);
   struct logger_recorder recorder;
   int start_status = logger_recorder_start(&recorder);
   plan_processor_files(status_text, online_text);
   size_t count = parallel_count_processors();
   leave_processor_files();
   const char *log = logger_recorder_take(&recorder);
-  int failure_count = unit_test_text(name, log, (expected_count == 0) ? UNKNOWN_LOG : "");
+  failure_count += unit_test_text(name, log, (expected_count == 0) ? UNKNOWN_LOG : "");
   int stop_status = logger_recorder_stop(&recorder);
   size_t right_count = (expected_count == 0) ? 1 : expected_count;
-  failure_count += unit_test_report(name, count == right_count, "the number is right");
-  int is_closed = (unit_test_count_open_files() == open_file_count);
-  return failure_count + unit_test_report(name, start_status == 0 && stop_status == 0 && is_closed != 0, "the log was recorded, and each file is closed");
+  failure_count += unit_test_report(name, "the number is right", count == right_count);
+  size_t left_file_count = 0;
+  failure_count += unit_test_count_open_files(&left_file_count);
+  bool is_closed = (left_file_count == open_file_count);
+  return failure_count + unit_test_report(name, "the log was recorded, and each file is closed", start_status == 0 && stop_status == 0 && is_closed);
 }
 
 /**
  * Count the processors of systems whose files are there.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_lists(void) {
+static size_t test_lists(void) {
   static const struct processor_case cases[] = {
     {"one processor", "0", "0-31\n", 1},
     {"two processors side by side", "0-1", "0-31\n", 2},
@@ -141,7 +146,7 @@ static int test_lists(void) {
     {"a number that would be 1 after 2 to the power of 64", "0,18446744073709551617", "0-3\n", 0},
     {"a first one that no type can hold", "99999999999999999999999999-1", "0-3\n", 0},
   };
-  int failure_count = 0;
+  size_t failure_count = 0;
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
     char status_text[TEXT_SIZE];
     (void)snprintf(status_text, sizeof(status_text), "Name:\tprogram\nCpus_allowed:\tffffffff\nCpus_allowed_list:\t%s\nMems_allowed_list:\t0-7\n", cases[i].allowed);
@@ -153,11 +158,11 @@ static int test_lists(void) {
 /**
  * Count the processors when the file about the thread is another one than usual.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_thread_files(void) {
-  int failure_count = check_count("no file about the thread", NULL, "0-3\n", 0);
+static size_t test_thread_files(void) {
+  size_t failure_count = check_count("no file about the thread", NULL, "0-3\n", 0);
   failure_count += check_count("an empty file about the thread", "", "0-3\n", 0);
   failure_count += check_count("no list in the file about the thread", "Name:\tprogram\nCpus_allowed:\tf\n", "0-3\n", 0);
   failure_count += check_count("a list at the end of the file about the thread", "Name:\tprogram\nCpus_allowed_list:\t0-2\n", "0-3\n", 3);
@@ -184,23 +189,23 @@ static int test_thread_files(void) {
  * Count the processors of this computer. How many there are depends on it, so the check here is
  * that it says so at all: both files are there, and the library understands them.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_this_computer(void) {
+static size_t test_this_computer(void) {
   struct logger_recorder recorder;
   int start_status = logger_recorder_start(&recorder);
   size_t count = parallel_count_processors();
   const char *log = logger_recorder_take(&recorder);
-  int failure_count = unit_test_text("the processors of this computer", log, "");
+  size_t failure_count = unit_test_text("the processors of this computer", log, "");
   int stop_status = logger_recorder_stop(&recorder);
-  failure_count += unit_test_report("the processors of this computer", count >= 1 && count <= PARALLEL_MOST_WORKERS, "a run may have as many workers");
-  return failure_count + unit_test_report("the processors of this computer", start_status == 0 && stop_status == 0, "the log was recorded");
+  failure_count += unit_test_report("the processors of this computer", "a run may have as many workers", count >= 1 && count <= PARALLEL_MOST_WORKERS);
+  return failure_count + unit_test_report("the processors of this computer", "the log was recorded", start_status == 0 && stop_status == 0);
 }
 
 /** {@inheritdoc} */
-int run_processor_unit_tests(void) {
-  int failure_count = test_lists();
+size_t run_processor_unit_tests(void) {
+  size_t failure_count = test_lists();
   failure_count += test_thread_files();
   return failure_count + test_this_computer();
 }

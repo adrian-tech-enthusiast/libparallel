@@ -21,12 +21,14 @@
 #ifndef ITEM_UNIT_TESTS_H
 #define ITEM_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the tests of this file.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-int run_item_unit_tests(void);
+size_t run_item_unit_tests(void);
 
 #endif // ITEM_UNIT_TESTS_H

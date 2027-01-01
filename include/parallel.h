@@ -22,15 +22,15 @@
  * its item alone, and never on its worker: then the results are the same for every number of
  * workers.
  *
- * - **The results** go where the context says, such as into an array with a place for each
+ * - The results go where the context says, such as into an array with a place for each
  *   item. They can be read without a lock when parallel_run() has returned.
- * - **What several jobs share** while they run needs the atomic types of C11, or a lock.
- * - **`errno` belongs to each thread.** So a job gives its reason through its context.
- * - **Several threads may each have a run** at the same time. Each run asks for its memory on the
+ * - What several jobs share while they run needs the atomic types of C11, or a lock.
+ * - errno belongs to each thread. So a job gives its reason through its context.
+ * - Several threads may each have a run at the same time. Each run asks for its memory on the
  *   thread that calls it, so the allocator of the program has to allow that. An arena or a pool of
  *   liballocator is for one thread at a time.
- * - **A job may start a run of its own** too, and that multiplies the threads.
- * - **The numbers of the workers belong to one run.** Each run has a worker 0, so each one needs
+ * - A job may start a run of its own too, and that multiplies the threads.
+ * - The numbers of the workers belong to one run. Each run has a worker 0, so each one needs
  *   workspaces of its own.
  */
 

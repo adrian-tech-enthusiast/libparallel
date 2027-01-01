@@ -23,6 +23,7 @@
  * later. So only the ones in both count.
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -67,10 +68,10 @@ struct processor_set {
  * @param size_t processor
  *   The number of the processor, below MOST_PROCESSORS.
  *
- * @return int
- *   1 when it has; otherwise 0.
+ * @return bool
+ *   true when it has; otherwise false.
  */
-static int has_processor(const struct processor_set *set, size_t processor) {
+static bool has_processor(const struct processor_set *set, size_t processor) {
   uint64_t word = set->words[processor / WORD_BITS];
   return ((word >> (processor % WORD_BITS)) & 1) == 1;
 }

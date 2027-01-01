@@ -19,9 +19,11 @@
  */
 
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <threads.h>
 #include <test.h>
+#include <test_threads.h>
 #include "../include/parallel.h"
 #include "worker_unit_tests.h"
 
@@ -50,23 +52,23 @@ struct number_watch {
    * How many workers there may be. Each of the first items waits until as many have begun, so
    * that each worker has a job at the same time.
    *
-   * @var int worker_count.
+   * @var size_t worker_count.
    */
-  int worker_count;
+  size_t worker_count;
 
   /**
    * How many jobs have begun.
    *
-   * @var atomic_int begun_count.
+   * @var atomic_size_t begun_count.
    */
-  atomic_int begun_count;
+  atomic_size_t begun_count;
 
   /**
-   * 1 while a job has this number.
+   * True while a job has this number.
    *
-   * @var atomic_int is_taken[MOST_WORKERS].
+   * @var atomic_bool is_taken[MOST_WORKERS].
    */
-  atomic_int is_taken[MOST_WORKERS];
+  atomic_bool is_taken[MOST_WORKERS];
 
   /**
    * How often a job got a number that another one had, or that is too large.
@@ -106,20 +108,20 @@ struct number_watch {
 static int watch_number(void *context, size_t item, size_t worker) {
   struct number_watch *watch = context;
   (void)item;
-  if (worker >= (size_t)watch->worker_count) {
+  if (worker >= watch->worker_count) {
     atomic_fetch_add(&watch->clash_count, 1);
     return 0;
   }
-  int was_taken = atomic_exchange(&watch->is_taken[worker], 1);
-  atomic_fetch_add(&watch->clash_count, was_taken);
+  bool was_taken = atomic_exchange(&watch->is_taken[worker], true);
+  atomic_fetch_add(&watch->clash_count, was_taken ? 1 : 0);
   thrd_t thread = thrd_current();
-  int is_caller = (thrd_equal(thread, watch->caller) != 0);
-  int is_first = (worker == 0);
+  bool is_caller = (thrd_equal(thread, watch->caller) != 0);
+  bool is_first = (worker == 0);
   atomic_fetch_add(&watch->stranger_count, (is_caller == is_first) ? 0 : 1);
   atomic_fetch_add(&watch->begun_count, 1);
-  int have_all_begun = unit_test_wait_for(&watch->begun_count, watch->worker_count);
-  atomic_store(&watch->is_taken[worker], 0);
-  return (have_all_begun != 0) ? 0 : 1;
+  bool have_all_begun = unit_test_has_reached(&watch->begun_count, watch->worker_count);
+  atomic_store(&watch->is_taken[worker], false);
+  return have_all_begun ? 0 : 1;
 }
 
 /**
@@ -128,11 +130,11 @@ static int watch_number(void *context, size_t item, size_t worker) {
  * @param size_t worker_limit
  *   How many workers there are.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int check_numbers(size_t worker_limit) {
-  struct number_watch watch = {.worker_count = (int)worker_limit, .caller = thrd_current()};
+static size_t check_numbers(size_t worker_limit) {
+  struct number_watch watch = {.worker_count = worker_limit, .caller = thrd_current()};
   struct parallel_report report = {.worker_count = 0};
   const struct parallel_request request = {.job = watch_number, .context = &watch, .item_count = 20 * worker_limit, .worker_limit = worker_limit};
   enum parallel_status status = parallel_run(&request, &report);
@@ -140,8 +142,8 @@ static int check_numbers(size_t worker_limit) {
   (void)snprintf(subject, sizeof(subject), "%zu workers at once", worker_limit);
   int clash_count = atomic_load(&watch.clash_count);
   int stranger_count = atomic_load(&watch.stranger_count);
-  int failure_count = unit_test_report(subject, status == PARALLEL_COMPLETE && clash_count == 0, "each has a number of its own");
-  return failure_count + unit_test_report(subject, stranger_count == 0, "the calling thread is worker 0, and no other one is");
+  size_t failure_count = unit_test_report(subject, "each has a number of its own", status == PARALLEL_COMPLETE && clash_count == 0);
+  return failure_count + unit_test_report(subject, "the calling thread is worker 0, and no other one is", stranger_count == 0);
 }
 
 /**
@@ -166,10 +168,10 @@ static int add_to_workspace(void *context, size_t item, size_t worker) {
 /**
  * Give each worker a workspace without a lock, and read them after the run.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_workspaces(void) {
+static size_t test_workspaces(void) {
   size_t sums[MOST_WORKERS] = {0};
   struct parallel_report report = {.worker_count = 0};
   const struct parallel_request request = {.job = add_to_workspace, .context = sums, .item_count = 10000, .worker_limit = MOST_WORKERS};
@@ -178,7 +180,7 @@ static int test_workspaces(void) {
   for (size_t i = 0; i < MOST_WORKERS; i++) {
     sum += sums[i];
   }
-  return unit_test_report("a workspace for each worker", status == PARALLEL_COMPLETE && sum == 49995000, "it needs no lock, and can be read after the run");
+  return unit_test_report("a workspace for each worker", "it needs no lock, and can be read after the run", status == PARALLEL_COMPLETE && sum == 49995000);
 }
 
 /**
@@ -189,9 +191,9 @@ struct inner_runs {
   /**
    * How many of the outer jobs have begun.
    *
-   * @var atomic_int begun_count.
+   * @var atomic_size_t begun_count.
    */
-  atomic_int begun_count;
+  atomic_size_t begun_count;
 
   /**
    * How often each item of each inner run was done. Each place belongs to one item, so it needs
@@ -239,8 +241,8 @@ static int start_inner_run(void *context, size_t item, size_t worker) {
   struct inner_runs *runs = context;
   (void)worker;
   atomic_fetch_add(&runs->begun_count, 1);
-  int have_all_begun = unit_test_wait_for(&runs->begun_count, INNER_RUN_COUNT);
-  if (have_all_begun == 0) {
+  bool have_all_begun = unit_test_has_reached(&runs->begun_count, INNER_RUN_COUNT);
+  if (!have_all_begun) {
     return 1;
   }
   struct parallel_report report = {.worker_count = 0};
@@ -252,10 +254,10 @@ static int start_inner_run(void *context, size_t item, size_t worker) {
 /**
  * Let three workers have a run of their own at the same time, each with three workers.
  *
- * @return int
+ * @return size_t
  *   The number of tests that failed.
  */
-static int test_inner_runs(void) {
+static size_t test_inner_runs(void) {
   struct inner_runs runs = {.begun_count = 0};
   struct parallel_report report = {.worker_count = 0};
   const struct parallel_request request = {.job = start_inner_run, .context = &runs, .item_count = INNER_RUN_COUNT, .worker_limit = INNER_RUN_COUNT};
@@ -266,13 +268,13 @@ static int test_inner_runs(void) {
       right_count += (runs.done_counts[run][item] == 1) ? 1 : 0;
     }
   }
-  int failure_count = unit_test_report("three runs inside of a run", status == PARALLEL_COMPLETE, "they run at the same time, each with three workers");
-  return failure_count + unit_test_report("three runs inside of a run", right_count == INNER_RUN_COUNT * INNER_ITEM_COUNT, "each item of each one is done once");
+  size_t failure_count = unit_test_report("three runs inside of a run", "they run at the same time, each with three workers", status == PARALLEL_COMPLETE);
+  return failure_count + unit_test_report("three runs inside of a run", "each item of each one is done once", right_count == INNER_RUN_COUNT * INNER_ITEM_COUNT);
 }
 
 /** {@inheritdoc} */
-int run_worker_unit_tests(void) {
-  int failure_count = 0;
+size_t run_worker_unit_tests(void) {
+  size_t failure_count = 0;
   for (size_t worker_limit = 1; worker_limit <= MOST_WORKERS; worker_limit++) {
     failure_count += check_numbers(worker_limit);
   }

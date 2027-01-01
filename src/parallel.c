@@ -78,7 +78,7 @@ static int do_jobs(void *context) {
   const struct worker *worker = context;
   const struct parallel_request *request = worker->request;
   size_t item = 0;
-  while (parallel_internal_items_take(worker->items, &item) != 0) {
+  while (parallel_internal_items_take(worker->items, &item)) {
     int status = request->job(request->context, item, worker->number);
     if (status != 0) {
       parallel_internal_items_fail(worker->items, item, status);

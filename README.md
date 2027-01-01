@@ -52,7 +52,8 @@ libraries above, these commands install version 1.3.0:
 
    ```bash
    VERSION=v1.3.0
-   sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so -o /usr/local/lib/libparallel.so
+   sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so.1 -o /usr/local/lib/libparallel.so.1
+   sudo ln -sf libparallel.so.1 /usr/local/lib/libparallel.so
    sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libparallel/$VERSION/include/parallel.h -o /usr/local/include/parallel.h
    ```
 
