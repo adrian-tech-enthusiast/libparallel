@@ -156,7 +156,8 @@ static enum parallel_status refuse(enum parallel_status status, const char *reas
 }
 
 /**
- * Look for a function that is missing, and for a number without its function.
+ * Look for a function that is missing, for a number without its function, and for a number of items
+ * that went below 0.
  *
  * @param const struct parallel_request *request
  *   The request. It may be NULL.
@@ -177,6 +178,9 @@ static const char* find_mistake(const struct parallel_request *request) {
   if (request->job != NULL && request->block_size != 0) {
     return "parallel_run() takes a block size only with a block job.";
   }
+  if (request->item_count > PTRDIFF_MAX) {
+    return "parallel_run() needs at most PTRDIFF_MAX items: a larger number comes from a subtraction that went below 0.";
+  }
   return NULL;
 }
 
@@ -196,7 +200,7 @@ static const char* find_workspace_mistake(const struct parallel_request *request
   }
   if (request->workspaces == NULL) {
     bool is_list_missing = request->workspace_size != 0 || request->workspace_count != 0;
-    return is_list_missing ? "parallel_run() takes a size and a count of workspaces only with their list." : NULL;
+    return is_list_missing ? "parallel_run() takes a size and a count of workspaces only with their list: it is NULL, and most often because there was no memory for it." : NULL;
   }
   if (request->create_workspace != NULL) {
     return "parallel_run() needs a list of workspaces or the functions that make them, and not both.";
