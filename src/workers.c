@@ -91,7 +91,7 @@ enum parallel_status parallel_internal_workers_create(const struct parallel_requ
 void parallel_internal_workers_destroy(struct parallel_worker *workers, size_t workspace_count) {
   const struct parallel_request *request = workers[0].request;
   for (size_t i = workspace_count; i > 0 && request->destroy_workspace != NULL; i--) {
-    request->destroy_workspace(request->context, workers[i - 1].workspace);
+    request->destroy_workspace(workers[i - 1].workspace, request->context);
   }
   allocator_free(workers);
 }

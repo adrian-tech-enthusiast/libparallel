@@ -92,17 +92,17 @@ struct counted_run {
 /**
  * Do an item, or fail.
  *
- * @param void *context
- *   The struct counted_run.
  * @param size_t item
  *   The item.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   The struct counted_run.
  *
  * @return int
  *   0 below the item that fails, otherwise 1.
  */
-static int do_or_fail(void *context, size_t item, void *workspace) {
+static int do_or_fail(size_t item, void *workspace, void *context) {
   struct counted_run *run = context;
   (void)workspace;
   if (item >= run->failing_item) {
@@ -115,12 +115,12 @@ static int do_or_fail(void *context, size_t item, void *workspace) {
 /**
  * Hear how many items are done, and let the other workers go on in the middle of it.
  *
- * @param void *context
- *   The struct counted_run.
  * @param size_t done_count
  *   How many there are.
+ * @param void *context
+ *   The struct counted_run.
  */
-static void hear_count(void *context, size_t done_count) {
+static void hear_count(size_t done_count, void *context) {
   struct counted_run *run = context;
   bool was_inside = atomic_exchange(&run->is_inside, true);
   atomic_fetch_add(&run->clash_count, was_inside ? 1 : 0);

@@ -44,17 +44,17 @@
 /**
  * Count that an item is done. Each item has its own count, so no lock is needed.
  *
- * @param void *context
- *   The counts, an array of int.
  * @param size_t item
  *   The item.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   The counts, an array of int.
  *
  * @return int
  *   0.
  */
-static int count_item(void *context, size_t item, void *workspace) {
+static int count_item(size_t item, void *workspace, void *context) {
   int *counts = context;
   (void)workspace;
   counts[item]++;

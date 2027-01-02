@@ -97,7 +97,7 @@ of workers. After each quarter, the program says how far it is.
 #define BLOCK_SIZE 10000
 
 // Count the primes of one block of numbers. Each block has its own place in the array.
-static int count_primes(void *context, size_t first_item, size_t item_count, void *workspace) {
+static int count_primes(size_t first_item, size_t item_count, void *workspace, void *context) {
   int *counts = context;
   (void)workspace;
   for (size_t number = first_item; number < first_item + item_count; number++) {
@@ -111,7 +111,7 @@ static int count_primes(void *context, size_t first_item, size_t item_count, voi
 }
 
 // Print a line after each quarter of the numbers. There is one call at a time.
-static void show_progress(void *context, size_t done_count) {
+static void show_progress(size_t done_count, void *context) {
   (void)context;
   if (done_count % (NUMBER_COUNT / 4) == 0) {
     printf("%zu of %d numbers are done.\n", done_count, NUMBER_COUNT);
@@ -167,7 +167,7 @@ names text 2 each time, also when another worker is ready with text 4 before.
 #define TEXT_COUNT 6
 
 // Fail with 1 when a text is empty, and with 2 when it is no whole number.
-static int check_text(void *context, size_t item, void *workspace) {
+static int check_text(size_t item, void *workspace, void *context) {
   const char *const *texts = context;
   (void)workspace;
   char *end = NULL;
@@ -232,7 +232,7 @@ static void* create_counts(void *context) {
 }
 
 // Add the counts of one worker to those of the program.
-static void destroy_counts(void *context, void *workspace) {
+static void destroy_counts(void *workspace, void *context) {
   struct step_counts *all = context;
   struct step_counts *own = workspace;
   for (size_t i = 0; i < STEP_LIMIT; i++) {
@@ -242,7 +242,7 @@ static void destroy_counts(void *context, void *workspace) {
 }
 
 // Count the steps of one number. Fail when they are too many for the array.
-static int count_steps(void *context, size_t item, void *workspace) {
+static int count_steps(size_t item, void *workspace, void *context) {
   struct step_counts *own = workspace;
   (void)context;
   size_t number = item + 1;
@@ -312,7 +312,7 @@ struct finds {
 };
 
 // Count a number when it is a prime.
-static int count_prime(void *context, size_t item, void *workspace) {
+static int count_prime(size_t item, void *workspace, void *context) {
   const size_t *first_number = context;
   struct finds *own = workspace;
   size_t number = *first_number + item;

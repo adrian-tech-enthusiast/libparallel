@@ -200,17 +200,17 @@ static size_t test_this_computer(void) {
 /**
  * Do nothing, because only the number of workers counts here.
  *
- * @param void *context
- *   Not used.
  * @param size_t item
  *   Not used.
  * @param void *workspace
+ *   Not used.
+ * @param void *context
  *   Not used.
  *
  * @return int
  *   0.
  */
-static int do_nothing(void *context, size_t item, void *workspace) {
+static int do_nothing(size_t item, void *workspace, void *context) {
   (void)context;
   (void)item;
   (void)workspace;

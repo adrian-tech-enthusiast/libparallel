@@ -10,7 +10,29 @@ get it. A program that is linked with the static libraries takes `libstr.a` too,
 
 `struct parallel_report` has one more field, so compile your program again with the new header.
 
+**The context is the last argument of each function that you give to a request,** as in the other
+libraries of this family. The compiler finds each of these places:
+
+| | Version 3 | Version 4 |
+|---|---|---|
+| `.job` | `int job(void *context, size_t item, void *workspace)` | `int job(size_t item, void *workspace, void *context)` |
+| `.block_job` | `int block_job(void *context, size_t first_item, size_t item_count, void *workspace)` | `int block_job(size_t first_item, size_t item_count, void *workspace, void *context)` |
+| `.item_done` | `void item_done(void *context, size_t done_count)` | `void item_done(size_t done_count, void *context)` |
+
+An old compiler only warns of them. Look at each of these warnings: an item would be read from a
+pointer. `.create_workspace` has the context alone, and stays as it is.
+
 The compiler finds nothing here:
+
+- **`.destroy_workspace` has its two arguments in the other order too.** Both are a `void *`, so a
+  function in the old order compiles without a warning, and takes the context for the workspace: it
+  would free the context. Search your program for `destroy_workspace`, and change each function that
+  stands there:
+
+  | | Code |
+  |---|---|
+  | Version 3 | `void destroy_workspace(void *context, void *workspace)` |
+  | Version 4 | `void destroy_workspace(void *workspace, void *context)` |
 
 - **`failed_item` is `SIZE_MAX` when no job failed,** and not 0, because 0 is an item too. Look at
   each place that reads `failed_item` without the status before it:

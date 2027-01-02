@@ -37,18 +37,18 @@
 /**
  * Count a job that should never have been started.
  *
- * @param void *context
- *   The count, an int. A right run here has one worker.
  * @param size_t item
  *   Not used.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   The count, an int. A right run here has one worker.
  *
  * @return int
  *   0. 1 after more jobs than a right run here has, so that a run which should have been refused
  *   comes to its end.
  */
-static int count_job(void *context, size_t item, void *workspace) {
+static int count_job(size_t item, void *workspace, void *context) {
   int *count = context;
   (void)item;
   (void)workspace;
@@ -59,17 +59,17 @@ static int count_job(void *context, size_t item, void *workspace) {
 /**
  * Fail, whatever the item is.
  *
- * @param void *context
- *   Not used.
  * @param size_t item
  *   Not used.
  * @param void *workspace
+ *   Not used.
+ * @param void *context
  *   Not used.
  *
  * @return int
  *   Always 1, a failure.
  */
-static int fail_job(void *context, size_t item, void *workspace) {
+static int fail_job(size_t item, void *workspace, void *context) {
   (void)context;
   (void)item;
   (void)workspace;
@@ -139,19 +139,19 @@ static size_t test_wrong_requests(void) {
 /**
  * Count a block job that should never have started.
  *
- * @param void *context
- *   The count, an int.
  * @param size_t first_item
  *   Not used.
  * @param size_t item_count
  *   Not used.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   The count, an int.
  *
  * @return int
  *   0.
  */
-static int count_block_job(void *context, size_t first_item, size_t item_count, void *workspace) {
+static int count_block_job(size_t first_item, size_t item_count, void *workspace, void *context) {
   int *job_count = context;
   (void)first_item;
   (void)item_count;
@@ -194,12 +194,12 @@ static void* make_nothing(void *context) {
 /**
  * Take no workspace back.
  *
- * @param void *context
- *   Not used.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   Not used.
  */
-static void free_nothing(void *context, void *workspace) {
+static void free_nothing(void *workspace, void *context) {
   (void)context;
   (void)workspace;
 }

@@ -127,18 +127,18 @@ static int do_higher_item(struct failing_run *run) {
 /**
  * Do an item, or fail.
  *
- * @param void *context
- *   The struct failing_run.
  * @param size_t item
  *   The item.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   The struct failing_run.
  *
  * @return int
  *   0 for the items below the lowest one that fails, and 3 for this one; 5 when it waited for a
  *   higher one that never failed. do_higher_item() says what the others return.
  */
-static int do_or_fail(void *context, size_t item, void *workspace) {
+static int do_or_fail(size_t item, void *workspace, void *context) {
   struct failing_run *run = context;
   (void)workspace;
   if (item < run->lowest_item) {
@@ -258,17 +258,17 @@ static size_t test_stop(void) {
 /**
  * Return a number below 0, which is a failure too.
  *
- * @param void *context
- *   Not used.
  * @param size_t item
  *   The item.
  * @param void *workspace
+ *   Not used.
+ * @param void *context
  *   Not used.
  *
  * @return int
  *   -1 for item 2, otherwise 0.
  */
-static int fail_below_zero(void *context, size_t item, void *workspace) {
+static int fail_below_zero(size_t item, void *workspace, void *context) {
   (void)context;
   (void)workspace;
   return (item == 2) ? -1 : 0;
@@ -291,19 +291,19 @@ static size_t test_status_below_zero(void) {
 /**
  * Fail with the smallest int, whatever the items are.
  *
- * @param void *context
- *   Not used.
  * @param size_t first_item
  *   Not used.
  * @param size_t item_count
  *   Not used.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   Not used.
  *
  * @return int
  *   INT_MIN, but 0 for the first block.
  */
-static int fail_second_block(void *context, size_t first_item, size_t item_count, void *workspace) {
+static int fail_second_block(size_t first_item, size_t item_count, void *workspace, void *context) {
   (void)context;
   (void)item_count;
   (void)workspace;
@@ -327,17 +327,17 @@ static size_t test_longest_failure(void) {
 /**
  * Count the items that are started, and fail from item 2 on with a number below 0.
  *
- * @param void *context
- *   The count, an int. There is one worker only.
  * @param size_t item
  *   The item.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   The count, an int. There is one worker only.
  *
  * @return int
  *   0 for the items 0 and 1, otherwise -1.
  */
-static int count_and_fail(void *context, size_t item, void *workspace) {
+static int count_and_fail(size_t item, void *workspace, void *context) {
   int *started_count = context;
   (void)workspace;
   (*started_count)++;
