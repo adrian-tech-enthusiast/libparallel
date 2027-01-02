@@ -2,6 +2,37 @@
 
 What a program has to change for each new major version of libparallel, with the newest first.
 
+## From version 3 to version 4
+
+**The library needs libstr** from this version on. The [README](README.md#requirements) says how to
+get it. A program that is linked with the static libraries takes `libstr.a` too, in front of
+`liballocator.a`.
+
+`struct parallel_report` has one more field, so compile your program again with the new header.
+
+The compiler finds nothing here:
+
+- **`failed_item` is `SIZE_MAX` when no job failed,** and not 0, because 0 is an item too. Look at
+  each place that reads `failed_item` without the status before it:
+
+  | | Code |
+  |---|---|
+  | Version 3 | `if (report.failed_item != 0) {`, which has never seen that item 0 failed |
+  | Version 4 | `if (report.failed_item != SIZE_MAX) {`, or `if (status == PARALLEL_JOB_FAILED) {` |
+
+- **The report says why a run didn't go well,** and the log doesn't any more. Look at a program that
+  sends the log to the screen or to a file for this reason:
+
+  | | Code |
+  |---|---|
+  | Version 3 | `logger_add_stream(stderr, LOGGER_ERROR, LOGGER_SHORT);` at the start, and then `fprintf(stderr, "Error: %s\n", parallel_status_text(status));` |
+  | Version 4 | `fprintf(stderr, "Error: %s.\n", report.error_text);` |
+
+  The log still has two warnings: a run goes on with fewer threads than it may have, and the system
+  doesn't say how many processors there are.
+- **The sentence of `PARALLEL_BAD_ARGUMENT`** doesn't name the log any more. This matters only to a
+  program that compares it.
+
 ## From version 2 to version 3
 
 `struct parallel_request` has three new fields at its end, so it is larger. Compile your program

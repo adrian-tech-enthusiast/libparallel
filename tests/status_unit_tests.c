@@ -55,7 +55,7 @@ size_t run_status_unit_tests(void) {
   static const struct status_case cases[] = {
     {"the sentence of PARALLEL_OK", PARALLEL_OK, "Each item is done."},
     {"the sentence of PARALLEL_JOB_FAILED", PARALLEL_JOB_FAILED, "A job failed, and no further item was started."},
-    {"the sentence of PARALLEL_BAD_ARGUMENT", PARALLEL_BAD_ARGUMENT, "The request is wrong. The log says what is missing or doesn't fit."},
+    {"the sentence of PARALLEL_BAD_ARGUMENT", PARALLEL_BAD_ARGUMENT, "The request is wrong: something in it is missing or doesn't fit."},
     {"the sentence of PARALLEL_NO_MEMORY", PARALLEL_NO_MEMORY, "There is no memory for the workers, so no job was started."},
     {"the sentence of PARALLEL_NO_WORKSPACE", PARALLEL_NO_WORKSPACE, "There is no workspace for one of the workers, so no job was started."},
     {"the sentence of PARALLEL_NO_LOCK", PARALLEL_NO_LOCK, "The system gives no lock for the items, so no job was started."},

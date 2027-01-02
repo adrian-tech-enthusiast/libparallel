@@ -19,8 +19,7 @@
  */
 
 #include <allocator.h>
-#include <logger.h>
-#include <logger_rule_exceptions.h>
+#include <str_rule_exceptions.h>
 #include "workers.h"
 
 /**
@@ -69,10 +68,10 @@ static size_t create_workspaces(const struct parallel_request *request, struct p
 }
 
 /** {@inheritdoc} */
-enum parallel_status parallel_internal_workers_create(const struct parallel_request *request, struct parallel_items *items, size_t worker_count, struct parallel_worker **workers_out) {
+enum parallel_status parallel_internal_workers_create(const struct parallel_request *request, struct parallel_items *items, size_t worker_count, struct parallel_worker **workers_out, char error_text_out[PARALLEL_ERROR_TEXT_SIZE]) {
   struct parallel_worker *workers = allocator_allocate(worker_count, sizeof(*workers));
   if (workers == NULL) {
-    logger_log(LOGGER_ERROR, "parallel", "parallel_run() has no memory for its workers.");
+    str_format_text(error_text_out, PARALLEL_ERROR_TEXT_SIZE, "there is no memory for the list of workers, and their number is %zu", worker_count);
     return PARALLEL_NO_MEMORY;
   }
   for (size_t i = 0; i < worker_count; i++) {
@@ -81,7 +80,7 @@ enum parallel_status parallel_internal_workers_create(const struct parallel_requ
   size_t ready_count = create_workspaces(request, workers, worker_count);
   if (ready_count < worker_count) {
     parallel_internal_workers_destroy(workers, ready_count);
-    logger_log_text(LOGGER_ERROR, "parallel", "parallel_run() got only %zu of %zu workspaces for its workers.", ready_count, worker_count);
+    str_format_text(error_text_out, PARALLEL_ERROR_TEXT_SIZE, "create_workspace gave %zu of %zu workspaces, and then NULL", ready_count, worker_count);
     return PARALLEL_NO_WORKSPACE;
   }
   *workers_out = workers;
