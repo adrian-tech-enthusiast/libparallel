@@ -122,6 +122,8 @@ int main(void) {
   // Show on stderr what the library has to say, such as why it refuses a run.
   enum logger_status logger_status = logger_add_stream(stderr, LOGGER_WARNING, LOGGER_SHORT);
   if (logger_status != LOGGER_OK) {
+    const char *reason = logger_status_text(logger_status);
+    fprintf(stderr, "Error: cannot log to the screen. %s\n", reason);
     return EXIT_FAILURE;
   }
 
