@@ -190,8 +190,13 @@ int main(void) {
   enum parallel_status status = parallel_run(&request, &report);
   if (status == PARALLEL_JOB_FAILED) {
     printf("Text %zu is wrong, for the reason %d.\n", report.failed_item, report.failed_status);
+  } else if (status != PARALLEL_OK) {
+    fprintf(stderr, "Error: the texts could not be checked: %s.\n", report.error_text);
+    return EXIT_FAILURE;
+  } else {
+    printf("Every text is a number.\n");
   }
-  return (status == PARALLEL_OK || status == PARALLEL_JOB_FAILED) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return EXIT_SUCCESS;
 }
 ```
 
