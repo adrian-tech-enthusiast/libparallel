@@ -44,7 +44,7 @@ enum parallel_status {
    * The request is wrong: it is NULL, it has no job or both, its block size doesn't fit to its
    * job, it has only one of the two functions for the workspaces, its list of workspaces comes with
    * these functions or without its size and its count, its items are more than PTRDIFF_MAX, or its
-   * limit is more than PARALLEL_MOST_WORKERS. The log says which one it is.
+   * limit is more than PARALLEL_MOST_WORKERS. The report says which one it is.
    */
   PARALLEL_BAD_ARGUMENT = 2,
 
@@ -66,6 +66,9 @@ enum parallel_status {
 
 /**
  * Give the sentence for a status, for a message of the program.
+ *
+ * It says the kind of the end. The error_text of the report says more: which field of the request
+ * is wrong, or which item failed.
  *
  * @param enum parallel_status status
  *   The status.

@@ -19,8 +19,10 @@
  *   further item starts after it.
  */
 
+#include <limits.h>
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <test.h>
 #include "../include/parallel.h"
@@ -282,7 +284,44 @@ static size_t test_status_below_zero(void) {
   struct parallel_report report = {.worker_count = 0};
   const struct parallel_request request = {.job = fail_below_zero, .item_count = 5, .worker_limit = 3};
   enum parallel_status status = parallel_run(&request, &report);
-  return unit_test_report("a job that returns -1", "it has failed", status == PARALLEL_JOB_FAILED && report.failed_item == 2 && report.failed_status == -1);
+  size_t failure_count = unit_test_text("a job that returns -1", report.error_text, "the job of item 2 gave the number -1");
+  return failure_count + unit_test_report("a job that returns -1", "it has failed", status == PARALLEL_JOB_FAILED && report.failed_item == 2 && report.failed_status == -1);
+}
+
+/**
+ * Fail with the smallest int, whatever the items are.
+ *
+ * @param void *context
+ *   Not used.
+ * @param size_t first_item
+ *   Not used.
+ * @param size_t item_count
+ *   Not used.
+ * @param void *workspace
+ *   Not used.
+ *
+ * @return int
+ *   INT_MIN, but 0 for the first block.
+ */
+static int fail_second_block(void *context, size_t first_item, size_t item_count, void *workspace) {
+  (void)context;
+  (void)item_count;
+  (void)workspace;
+  return (first_item == 0) ? 0 : INT_MIN;
+}
+
+/**
+ * Let a block fail whose first item and whose number are the longest ones.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_longest_failure(void) {
+  struct parallel_report report = {.worker_count = 0};
+  const struct parallel_request request = {.block_job = fail_second_block, .block_size = PTRDIFF_MAX - 1, .item_count = PTRDIFF_MAX, .worker_limit = 2};
+  enum parallel_status status = parallel_run(&request, &report);
+  size_t failure_count = unit_test_text("a block with the last item", report.error_text, "the job of the block from item 9223372036854775806 on gave the number -2147483648");
+  return failure_count + unit_test_report("a block with the last item", "it has failed", status == PARALLEL_JOB_FAILED && report.failed_item == PTRDIFF_MAX - 1 && report.failed_status == INT_MIN);
 }
 
 /**
@@ -324,5 +363,6 @@ size_t run_failure_unit_tests(void) {
   failure_count += test_higher_first();
   failure_count += test_stop();
   failure_count += test_status_below_zero();
+  failure_count += test_longest_failure();
   return failure_count + test_stop_below_zero();
 }

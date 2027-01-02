@@ -54,6 +54,11 @@
 #define PARALLEL_ALL_PROCESSORS 0
 
 /**
+ * The room for the sentence in a report, with its closing zero byte. The longest one fits.
+ */
+#define PARALLEL_ERROR_TEXT_SIZE 192
+
+/**
  * Do the work of one item. Several workers call this function at the same time.
  *
  * It ends by returning, and never with thrd_exit() or longjmp(): the run would wait for its
@@ -270,18 +275,29 @@ struct parallel_report {
 
   /**
    * After PARALLEL_JOB_FAILED, the lowest item whose job failed, or the first item of the lowest
-   * block. It is the same for every number of workers, and each item below it is done.
+   * block. It is the same for every number of workers, and each item below it is done. SIZE_MAX
+   * when no job failed, because 0 is an item too.
    *
    * @var size_t failed_item.
    */
   size_t failed_item;
 
   /**
-   * What the job of this item or block returned. 0 when none failed.
+   * What the job of this item or block returned. 0 when no job failed, and never 0 when one did.
    *
    * @var int failed_status.
    */
   int failed_status;
+
+  /**
+   * Why the run didn't go well, for a message of the program, such as "the job of item 2 gave the
+   * number 7" or "worker_limit is 2000, and 1024 is the most". It begins with a small letter and
+   * has no point at its end, so a program can say in front what it was doing. Of several mistakes
+   * in a request, it names the first one that the run finds. Empty after PARALLEL_OK.
+   *
+   * @var char error_text[PARALLEL_ERROR_TEXT_SIZE].
+   */
+  char error_text[PARALLEL_ERROR_TEXT_SIZE];
 };
 
 /**
@@ -299,13 +315,13 @@ struct parallel_report {
  * @param const struct parallel_request *request
  *   What to do.
  * @param struct parallel_report *report_out
- *   Receives the report, however the run ends. When no job was started, all its numbers are 0.
- *   It may be NULL, for a caller who needs only the status.
+ *   Receives the report, however the run ends. When no job was started, it has no worker and no
+ *   failed item. It may be NULL, for a caller who needs only the status.
  *
  * @return enum parallel_status
  *   How the run ended: PARALLEL_OK, PARALLEL_JOB_FAILED, PARALLEL_BAD_ARGUMENT,
- *   PARALLEL_NO_MEMORY, PARALLEL_NO_WORKSPACE or PARALLEL_NO_LOCK. After the last four, the log
- *   has the reason.
+ *   PARALLEL_NO_MEMORY, PARALLEL_NO_WORKSPACE or PARALLEL_NO_LOCK. After each one but the first,
+ *   the report has the reason.
  */
 enum parallel_status parallel_run(const struct parallel_request *request, struct parallel_report *report_out);
 

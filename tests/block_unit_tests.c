@@ -284,6 +284,9 @@ static size_t check_failure(size_t failing_item, size_t expected_item) {
     enum parallel_status status = parallel_run(&request, &report);
     char subject[NAME_SIZE];
     (void)snprintf(subject, sizeof(subject), "blocks of 7 that fail from item %zu on, and %zu workers", failing_item, worker_limit);
+    char expected_text[NAME_SIZE];
+    (void)snprintf(expected_text, sizeof(expected_text), "the job of the block from item %zu on gave the number 1", expected_item);
+    failure_count += unit_test_text(subject, report.error_text, expected_text);
     failure_count += unit_test_report(subject, "the report has the first item of the lowest block", status == PARALLEL_JOB_FAILED && report.failed_item == expected_item && report.failed_status == 1);
     bool is_whole = is_each_done_once(&run, expected_item);
     failure_count += unit_test_report(subject, "each item below it is done once, and only these are counted", is_whole && run.last_count == expected_item);

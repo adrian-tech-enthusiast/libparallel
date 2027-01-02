@@ -87,8 +87,7 @@ struct parallel_items {
   size_t done_count;
 
   /**
-   * The lowest item that failed, or the first one of its block. It counts only when failed_status
-   * isn't 0.
+   * The lowest item that failed, or the first one of its block. SIZE_MAX while none has failed.
    *
    * @var size_t failed_item.
    */
