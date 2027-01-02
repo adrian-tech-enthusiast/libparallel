@@ -43,9 +43,9 @@
 static int do_block(const struct parallel_worker *worker, const struct parallel_block *block) {
   const struct parallel_request *request = worker->request;
   if (request->block_job != NULL) {
-    return request->block_job(request->context, block->first_item, block->item_count, worker->workspace);
+    return request->block_job(block->first_item, block->item_count, worker->workspace, request->context);
   }
-  return request->job(request->context, block->first_item, worker->workspace);
+  return request->job(block->first_item, worker->workspace, request->context);
 }
 
 /**

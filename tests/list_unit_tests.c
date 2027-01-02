@@ -132,17 +132,17 @@ static bool is_place_of_list(const struct list_watch *watch, const struct list_p
 /**
  * Add an item to the place of its worker.
  *
- * @param void *context
- *   The struct list_watch.
  * @param size_t item
  *   The item.
  * @param void *workspace
  *   The struct list_place.
+ * @param void *context
+ *   The struct list_watch.
  *
  * @return int
  *   0; 1 when the workspace is no place of the list, or when the other workers never began.
  */
-static int add_to_place(void *context, size_t item, void *workspace) {
+static int add_to_place(size_t item, void *workspace, void *context) {
   struct list_watch *watch = context;
   struct list_place *own = workspace;
   bool is_place = is_place_of_list(watch, own);
@@ -298,17 +298,17 @@ static size_t test_several_runs(void) {
 /**
  * Leave a mark in the workspace.
  *
- * @param void *context
- *   Not used.
  * @param size_t item
  *   Not used.
  * @param void *workspace
  *   The place, a char.
+ * @param void *context
+ *   Not used.
  *
  * @return int
  *   0.
  */
-static int mark_place(void *context, size_t item, void *workspace) {
+static int mark_place(size_t item, void *workspace, void *context) {
   (void)context;
   (void)item;
   char *place = workspace;

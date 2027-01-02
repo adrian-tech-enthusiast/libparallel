@@ -147,12 +147,12 @@ static void* open_workspace(void *context) {
  * Take a workspace back, and look that this thread is the caller's, that each job has come to its
  * end, and that it is the last one of those that are open.
  *
- * @param void *context
- *   The struct workspace_log.
  * @param void *workspace
  *   The place of the sums.
+ * @param void *context
+ *   The struct workspace_log.
  */
-static void close_workspace(void *context, void *workspace) {
+static void close_workspace(void *workspace, void *context) {
   struct workspace_log *log = context;
   const size_t *own_sum = workspace;
   thrd_t thread = thrd_current();
@@ -170,17 +170,17 @@ static void close_workspace(void *context, void *workspace) {
 /**
  * Add an item to the sum of its worker, which has no lock.
  *
- * @param void *context
- *   The struct workspace_log.
  * @param size_t item
  *   The item.
  * @param void *workspace
  *   The place of the sums.
+ * @param void *context
+ *   The struct workspace_log.
  *
  * @return int
  *   0; 1 for the item that fails.
  */
-static int add_to_workspace(void *context, size_t item, void *workspace) {
+static int add_to_workspace(size_t item, void *workspace, void *context) {
   struct workspace_log *log = context;
   size_t *own_sum = workspace;
   atomic_fetch_add(&log->begun_count, 1);
@@ -334,17 +334,17 @@ static size_t test_half_requests(void) {
 /**
  * Look that a job gets no workspace.
  *
- * @param void *context
- *   Not used.
  * @param size_t item
  *   Not used.
  * @param void *workspace
  *   What the job gets for it.
+ * @param void *context
+ *   Not used.
  *
  * @return int
  *   0 when it is NULL, otherwise 1.
  */
-static int expect_no_workspace(void *context, size_t item, void *workspace) {
+static int expect_no_workspace(size_t item, void *workspace, void *context) {
   (void)context;
   (void)item;
   return (workspace == NULL) ? 0 : 1;

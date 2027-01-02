@@ -65,18 +65,18 @@
  * worker without end. A thread has the stack that the system gives, which can be small, so a
  * large array belongs in a workspace.
  *
- * @param void *context
- *   The context of the request. All workers share it.
  * @param size_t item
  *   The item, from 0 to the number of items minus 1. Each one comes once at most.
  * @param void *workspace
  *   The workspace of this worker. No two jobs have the same one at the same time, so it needs no
  *   lock. It has what the job before left in it. NULL when the request has none.
+ * @param void *context
+ *   The context of the request. All workers share it.
  *
  * @return int
  *   0 on success. Any other number is a failure, and no further item starts.
  */
-typedef int (*parallel_job_function)(void *context, size_t item, void *workspace);
+typedef int (*parallel_job_function)(size_t item, void *workspace, void *context);
 
 /**
  * Do the work of several items that follow each other. It is for items that are so small that
@@ -84,8 +84,6 @@ typedef int (*parallel_job_function)(void *context, size_t item, void *workspace
  *
  * What the comment of parallel_job_function says is true here too.
  *
- * @param void *context
- *   The context of the request. All workers share it.
  * @param size_t first_item
  *   The first item. It is a multiple of the block size.
  * @param size_t item_count
@@ -93,11 +91,13 @@ typedef int (*parallel_job_function)(void *context, size_t item, void *workspace
  *   what is left.
  * @param void *workspace
  *   The workspace of this worker. NULL when the request has none.
+ * @param void *context
+ *   The context of the request. All workers share it.
  *
  * @return int
  *   0 on success. Any other number is a failure of the whole block, and no further one starts.
  */
-typedef int (*parallel_block_job_function)(void *context, size_t first_item, size_t item_count, void *workspace);
+typedef int (*parallel_block_job_function)(size_t first_item, size_t item_count, void *workspace, void *context);
 
 /**
  * Make the workspace of one worker.
@@ -127,12 +127,12 @@ typedef void* (*parallel_create_workspace_function)(void *context);
  * each time. That changes no sum of whole numbers, but one of fractions can be rounded in another
  * way.
  *
- * @param void *context
- *   The context of the request.
  * @param void *workspace
  *   The workspace, which is never NULL.
+ * @param void *context
+ *   The context of the request.
  */
-typedef void (*parallel_destroy_workspace_function)(void *context, void *workspace);
+typedef void (*parallel_destroy_workspace_function)(void *workspace, void *context);
 
 /**
  * Hear how many items are done, such as to show the progress.
@@ -144,14 +144,14 @@ typedef void (*parallel_destroy_workspace_function)(void *context, void *workspa
  * worker, such as for a result of its job: that one may be waiting for this call, and the run would
  * never end.
  *
- * @param void *context
- *   The context of the request.
  * @param size_t done_count
  *   How many items are done: 1 at the first call, and 1 more at each further one. With blocks, it
  *   is the whole block more each time. An item or a block that failed is not counted, and has no
  *   call.
+ * @param void *context
+ *   The context of the request.
  */
-typedef void (*parallel_done_function)(void *context, size_t done_count);
+typedef void (*parallel_done_function)(size_t done_count, void *context);
 
 /**
  * What a run has to do.

@@ -52,7 +52,7 @@ void parallel_internal_items_finish(struct parallel_items *items, const struct p
   }
   (void)mtx_lock(&items->lock); // A lock that is there can't be refused.
   items->done_count += item_count;
-  request->item_done(request->context, items->done_count);
+  request->item_done(items->done_count, request->context);
   (void)mtx_unlock(&items->lock); // This thread has it.
 }
 
