@@ -35,7 +35,7 @@ version of them. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.2.1](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.2.1) or later | gives the memory for the list of workers, and lets your program replace where it comes from |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.2.2](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.2.2) or later | gives the memory for the list of workers, and lets your program replace where it comes from |
 | [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [3.0.1](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v3.0.1) or later | says why a run was refused, and when it goes on with fewer threads |
 
 The build also needs these two, which are only headers. `.github/build.sh` fetches them. A program
@@ -53,12 +53,12 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the [releases
 page](https://github.com/adrian-tech-enthusiast/libparallel/releases). After the first two
-libraries above, these commands install version 3.0.0:
+libraries above, these commands install version 3.1.0:
 
 1. Download the library and its headers:
 
    ```bash
-   VERSION=v3.0.0
+   VERSION=v3.1.0
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so.3 -o /usr/local/lib/libparallel.so.3
    sudo ln -sf libparallel.so.3 /usr/local/lib/libparallel.so
    for header in parallel parallel_status_codes; do
