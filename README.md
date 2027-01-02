@@ -35,16 +35,16 @@ version of them. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.2.2](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.2.2) or later | gives the memory for the list of workers, and lets your program replace where it comes from |
-| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [3.0.1](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v3.0.1) or later | says when a run goes on with fewer threads |
-| [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [6.7.0](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v6.7.0) or later | writes the sentence that says why a run didn't go well |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.3.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.3.0) or later | gives the memory for the list of workers, and lets your program replace where it comes from |
+| [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [3.1.0](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v3.1.0) or later | says when a run goes on with fewer threads |
+| [libstr](https://github.com/adrian-tech-enthusiast/libstr#installation) | [6.7.1](https://github.com/adrian-tech-enthusiast/libstr/releases/tag/v6.7.1) or later | writes the sentence that says why a run didn't go well |
 
 The build also needs these two, which are only headers. `.github/build.sh` fetches them. A program
 that uses libparallel doesn't need them:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.2.0) or later | counts the blocks, and gives the smaller one of two numbers; liballocator is built with it too |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.2.1](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.2.1) or later | counts the blocks, and gives the smaller one of two numbers; liballocator is built with it too |
 | [libutf8](https://github.com/adrian-tech-enthusiast/libutf8#installation) | [1.1.1](https://github.com/adrian-tech-enthusiast/libutf8/releases/tag/v1.1.1) or later | liblogger and libstr are built with it |
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest), and
@@ -54,12 +54,12 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the [releases
 page](https://github.com/adrian-tech-enthusiast/libparallel/releases). After the first three
-libraries above, these commands install version 4.0.0:
+libraries above, these commands install version 4.0.1:
 
 1. Download the library and its headers:
 
    ```bash
-   VERSION=v4.0.0
+   VERSION=v4.0.1
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so.4 -o /usr/local/lib/libparallel.so.4
    sudo ln -sf libparallel.so.4 /usr/local/lib/libparallel.so
    for header in parallel parallel_status_codes; do
