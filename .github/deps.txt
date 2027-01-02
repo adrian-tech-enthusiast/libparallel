@@ -1,9 +1,10 @@
 # The libraries this one needs, in dependency order: name, tag, and public or private.
 # libnum and libutf8 are only headers, so a program needs nothing of them. src/ takes
 # num_smaller_size() and num_divide_up() from libnum, and liballocator is compiled with it too.
-# liblogger is compiled with libutf8.
+# liblogger and libstr are compiled with libutf8.
 libnum v2.2.0 public
-libutf8 v1.1.0 public
+libutf8 v1.1.1 public
 liballocator v4.2.2 public
 liblogger v3.0.1 public
+libstr v6.7.0 public
 libtest v4.0.2 public tests

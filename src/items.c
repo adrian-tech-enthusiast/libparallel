@@ -19,13 +19,14 @@
  */
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <threads.h>
 #include <num.h>
 #include "items.h"
 
 /** {@inheritdoc} */
 enum parallel_status parallel_internal_items_start(struct parallel_items *items, size_t item_count, size_t block_size) {
-  *items = (struct parallel_items){.item_count = item_count, .block_size = block_size};
+  *items = (struct parallel_items){.item_count = item_count, .block_size = block_size, .failed_item = SIZE_MAX};
   int lock_status = mtx_init(&items->lock, mtx_plain);
   return (lock_status == thrd_success) ? PARALLEL_OK : PARALLEL_NO_LOCK;
 }
@@ -51,14 +52,14 @@ void parallel_internal_items_finish(struct parallel_items *items, const struct p
   }
   (void)mtx_lock(&items->lock); // A lock that is there can't be refused.
   items->done_count += item_count;
-  request->item_done(request->context, items->done_count);
+  request->item_done(items->done_count, request->context);
   (void)mtx_unlock(&items->lock); // This thread has it.
 }
 
 /** {@inheritdoc} */
 void parallel_internal_items_fail(struct parallel_items *items, size_t item, int status) {
   (void)mtx_lock(&items->lock); // A lock that is there can't be refused.
-  if (items->failed_status == 0 || item < items->failed_item) {
+  if (item < items->failed_item) {
     items->failed_item = item;
     items->failed_status = status;
   }

@@ -154,12 +154,12 @@ static void* give_watched_workspace(void *context) {
 /**
  * Leave a workspace as it is: the test has it.
  *
- * @param void *context
- *   Not used.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   Not used.
  */
-static void keep_workspace(void *context, void *workspace) {
+static void keep_workspace(void *workspace, void *context) {
   (void)context;
   (void)workspace;
 }
@@ -167,17 +167,17 @@ static void keep_workspace(void *context, void *workspace) {
 /**
  * Take a workspace, and look whether it was free.
  *
- * @param void *context
- *   The struct worker_watch.
  * @param size_t item
  *   Not used.
  * @param void *workspace
  *   The struct watched_workspace.
+ * @param void *context
+ *   The struct worker_watch.
  *
  * @return int
  *   0; 1 when the other workers never began.
  */
-static int watch_workspace(void *context, size_t item, void *workspace) {
+static int watch_workspace(size_t item, void *workspace, void *context) {
   struct worker_watch *watch = context;
   struct watched_workspace *own = workspace;
   (void)item;
@@ -246,17 +246,17 @@ struct inner_runs {
 /**
  * Count an item of an inner run.
  *
- * @param void *context
- *   The counts of this run.
  * @param size_t item
  *   The item.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   The counts of this run.
  *
  * @return int
  *   0.
  */
-static int count_inner_item(void *context, size_t item, void *workspace) {
+static int count_inner_item(size_t item, void *workspace, void *context) {
   int *done_counts = context;
   (void)workspace;
   done_counts[item]++;
@@ -266,17 +266,17 @@ static int count_inner_item(void *context, size_t item, void *workspace) {
 /**
  * Start a run inside of a job, when all outer jobs have begun.
  *
- * @param void *context
- *   The struct inner_runs.
  * @param size_t item
  *   The number of the inner run.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   The struct inner_runs.
  *
  * @return int
  *   0 when the inner run is complete and had all its workers, otherwise 1.
  */
-static int start_inner_run(void *context, size_t item, void *workspace) {
+static int start_inner_run(size_t item, void *workspace, void *context) {
   struct inner_runs *runs = context;
   (void)workspace;
   atomic_fetch_add(&runs->begun_count, 1);

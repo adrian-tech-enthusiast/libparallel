@@ -20,9 +20,9 @@
 
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <threads.h>
-#include <logger_recorder.h>
 #include <test.h>
 #include "../include/parallel.h"
 #include "system_wrapper.h"
@@ -147,12 +147,12 @@ static void* open_workspace(void *context) {
  * Take a workspace back, and look that this thread is the caller's, that each job has come to its
  * end, and that it is the last one of those that are open.
  *
- * @param void *context
- *   The struct workspace_log.
  * @param void *workspace
  *   The place of the sums.
+ * @param void *context
+ *   The struct workspace_log.
  */
-static void close_workspace(void *context, void *workspace) {
+static void close_workspace(void *workspace, void *context) {
   struct workspace_log *log = context;
   const size_t *own_sum = workspace;
   thrd_t thread = thrd_current();
@@ -170,17 +170,17 @@ static void close_workspace(void *context, void *workspace) {
 /**
  * Add an item to the sum of its worker, which has no lock.
  *
- * @param void *context
- *   The struct workspace_log.
  * @param size_t item
  *   The item.
  * @param void *workspace
  *   The place of the sums.
+ * @param void *context
+ *   The struct workspace_log.
  *
  * @return int
  *   0; 1 for the item that fails.
  */
-static int add_to_workspace(void *context, size_t item, void *workspace) {
+static int add_to_workspace(size_t item, void *workspace, void *context) {
   struct workspace_log *log = context;
   size_t *own_sum = workspace;
   atomic_fetch_add(&log->begun_count, 1);
@@ -290,28 +290,23 @@ static size_t test_hard_runs(void) {
  *   Which one it is.
  * @param size_t limit
  *   How many can be made before it.
- * @param const char *expected_log
- *   What the log has to say.
+ * @param const char *expected_text
+ *   What the report has to say.
  *
  * @return size_t
  *   The number of tests that failed.
  */
-static size_t check_missing(const char *subject, size_t limit, const char *expected_log) {
+static size_t check_missing(const char *subject, size_t limit, const char *expected_text) {
   struct workspace_log log = start_log();
   log.limit = limit;
   const struct parallel_request request = workspace_request(&log, ITEM_COUNT, 4);
   struct parallel_report report = {.worker_count = 99, .failed_item = 99, .failed_status = 99};
-  struct logger_recorder recorder;
-  enum logger_status start_status = logger_recorder_start(&recorder);
   enum parallel_status status = parallel_run(&request, &report);
-  const char *text = logger_recorder_take(&recorder);
-  size_t failure_count = unit_test_text(subject, text, expected_log);
-  enum logger_status stop_status = logger_recorder_stop(&recorder);
-  failure_count += unit_test_report(subject, "the log was recorded", start_status == LOGGER_OK && stop_status == LOGGER_OK);
+  size_t failure_count = unit_test_text(subject, report.error_text, expected_text);
   failure_count += check_log(subject, &log, limit);
   size_t begun_count = atomic_load(&log.begun_count);
-  bool is_empty = report.worker_count == 0 && report.failed_item == 0 && report.failed_status == 0;
-  return failure_count + unit_test_report(subject, "no job starts, and the report has zeros", status == PARALLEL_NO_WORKSPACE && begun_count == 0 && is_empty);
+  bool has_no_job = report.worker_count == 0 && report.failed_item == SIZE_MAX && report.failed_status == 0;
+  return failure_count + unit_test_report(subject, "no job starts, and the report has no worker and no failed item", status == PARALLEL_NO_WORKSPACE && begun_count == 0 && has_no_job);
 }
 
 /**
@@ -321,41 +316,35 @@ static size_t check_missing(const char *subject, size_t limit, const char *expec
  *   The number of tests that failed.
  */
 static size_t test_half_requests(void) {
-  static const char expected_log[] = "ERROR parallel: parallel_run() needs both functions for the workspaces, or none.\n";
   struct workspace_log log = start_log();
   struct parallel_request request = workspace_request(&log, ITEM_COUNT, 4);
   request.destroy_workspace = NULL;
-  struct logger_recorder recorder;
-  enum logger_status start_status = logger_recorder_start(&recorder);
-  enum parallel_status status = parallel_run(&request, NULL);
-  const char *text = logger_recorder_take(&recorder);
-  size_t failure_count = unit_test_text("no function that takes a workspace back", text, expected_log);
+  struct parallel_report report;
+  enum parallel_status status = parallel_run(&request, &report);
+  size_t failure_count = unit_test_text("no function that takes a workspace back", report.error_text, "destroy_workspace is NULL, and a request has both functions for the workspaces or none");
   failure_count += unit_test_report("no function that takes a workspace back", "the run is refused, and none is made", status == PARALLEL_BAD_ARGUMENT && log.created_count == 0);
   request = workspace_request(&log, ITEM_COUNT, 4);
   request.create_workspace = NULL;
-  status = parallel_run(&request, NULL);
-  text = logger_recorder_take(&recorder);
-  failure_count += unit_test_text("no function that makes a workspace", text, expected_log);
+  status = parallel_run(&request, &report);
+  failure_count += unit_test_text("no function that makes a workspace", report.error_text, "create_workspace is NULL, and a request has both functions for the workspaces or none");
   size_t begun_count = atomic_load(&log.begun_count);
-  failure_count += unit_test_report("no function that makes a workspace", "the run is refused, and no job starts", status == PARALLEL_BAD_ARGUMENT && begun_count == 0 && log.mistake_count == 0);
-  enum logger_status stop_status = logger_recorder_stop(&recorder);
-  return failure_count + unit_test_report("only one of the two functions", "the log was recorded", start_status == LOGGER_OK && stop_status == LOGGER_OK);
+  return failure_count + unit_test_report("no function that makes a workspace", "the run is refused, and no job starts", status == PARALLEL_BAD_ARGUMENT && begun_count == 0 && log.mistake_count == 0);
 }
 
 /**
  * Look that a job gets no workspace.
  *
- * @param void *context
- *   Not used.
  * @param size_t item
  *   Not used.
  * @param void *workspace
  *   What the job gets for it.
+ * @param void *context
+ *   Not used.
  *
  * @return int
  *   0 when it is NULL, otherwise 1.
  */
-static int expect_no_workspace(void *context, size_t item, void *workspace) {
+static int expect_no_workspace(size_t item, void *workspace, void *context) {
   (void)context;
   (void)item;
   return (workspace == NULL) ? 0 : 1;
@@ -370,9 +359,9 @@ size_t run_workspace_unit_tests(void) {
   failure_count += check_sum(3, 8, 3, 3);
   failure_count += check_sum(0, 8, 0, 0);
   failure_count += test_hard_runs();
-  failure_count += check_missing("the first workspace is missing", 0, "ERROR parallel: parallel_run() got only 0 of 4 workspaces for its workers.\n");
-  failure_count += check_missing("the second workspace is missing", 1, "ERROR parallel: parallel_run() got only 1 of 4 workspaces for its workers.\n");
-  failure_count += check_missing("the last workspace is missing", 3, "ERROR parallel: parallel_run() got only 3 of 4 workspaces for its workers.\n");
+  failure_count += check_missing("the first workspace is missing", 0, "create_workspace gave 0 of 4 workspaces, and then NULL");
+  failure_count += check_missing("the second workspace is missing", 1, "create_workspace gave 1 of 4 workspaces, and then NULL");
+  failure_count += check_missing("the last workspace is missing", 3, "create_workspace gave 3 of 4 workspaces, and then NULL");
   failure_count += test_half_requests();
   const struct parallel_request request = {.job = expect_no_workspace, .item_count = 100, .worker_limit = 4};
   enum parallel_status status = parallel_run(&request, NULL);

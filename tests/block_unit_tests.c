@@ -104,26 +104,32 @@ struct block_run {
 };
 
 /**
+ * The workspace of each worker, which needs none. It is another run, so a job that gets its
+ * workspace in the place of its context finds a wrong block, and the run fails.
+ */
+static struct block_run workspace_run = {.block_size = 1};
+
+/**
  * Do a block, or fail.
  *
- * @param void *context
- *   The struct block_run.
  * @param size_t first_item
  *   The first item.
  * @param size_t item_count
  *   How many there are.
  * @param void *workspace
- *   The struct block_run too, as count_workspace() gives it.
+ *   The workspace_run, as count_workspace() gives it.
+ * @param void *context
+ *   The struct block_run.
  *
  * @return int
  *   0. 1 for a block that has the item that fails, or one above it. 2 for a block that is wrong, so
  *   that the run comes to its end.
  */
-static int do_or_fail(void *context, size_t first_item, size_t item_count, void *workspace) {
+static int do_or_fail(size_t first_item, size_t item_count, void *workspace, void *context) {
   struct block_run *run = context;
   size_t left_count = run->item_count - first_item;
   size_t expected_count = (left_count < run->block_size) ? left_count : run->block_size;
-  bool is_right = first_item % run->block_size == 0 && item_count == expected_count && workspace == context;
+  bool is_right = first_item % run->block_size == 0 && item_count == expected_count && workspace == &workspace_run;
   if (!is_right) {
     atomic_fetch_add(&run->mistake_count, 1);
     return 2;
@@ -137,12 +143,12 @@ static int do_or_fail(void *context, size_t first_item, size_t item_count, void 
 /**
  * Hear how many items are done.
  *
- * @param void *context
- *   The struct block_run.
  * @param size_t done_count
  *   How many there are.
+ * @param void *context
+ *   The struct block_run.
  */
-static void hear_count(void *context, size_t done_count) {
+static void hear_count(size_t done_count, void *context) {
   struct block_run *run = context;
   run->call_count++;
   run->last_count = done_count;
@@ -155,23 +161,23 @@ static void hear_count(void *context, size_t done_count) {
  *   The struct block_run.
  *
  * @return void*
- *   The same struct, because the jobs here need no workspace.
+ *   The workspace_run.
  */
 static void* count_workspace(void *context) {
   struct block_run *run = context;
   run->workspace_count++;
-  return run;
+  return &workspace_run;
 }
 
 /**
  * Leave a workspace as it is.
  *
- * @param void *context
- *   Not used.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   Not used.
  */
-static void keep_workspace(void *context, void *workspace) {
+static void keep_workspace(void *workspace, void *context) {
   (void)context;
   (void)workspace;
 }
@@ -284,6 +290,9 @@ static size_t check_failure(size_t failing_item, size_t expected_item) {
     enum parallel_status status = parallel_run(&request, &report);
     char subject[NAME_SIZE];
     (void)snprintf(subject, sizeof(subject), "blocks of 7 that fail from item %zu on, and %zu workers", failing_item, worker_limit);
+    char expected_text[NAME_SIZE];
+    (void)snprintf(expected_text, sizeof(expected_text), "the job of the block from item %zu on gave the number 1", expected_item);
+    failure_count += unit_test_text(subject, report.error_text, expected_text);
     failure_count += unit_test_report(subject, "the report has the first item of the lowest block", status == PARALLEL_JOB_FAILED && report.failed_item == expected_item && report.failed_status == 1);
     bool is_whole = is_each_done_once(&run, expected_item);
     failure_count += unit_test_report(subject, "each item below it is done once, and only these are counted", is_whole && run.last_count == expected_item);

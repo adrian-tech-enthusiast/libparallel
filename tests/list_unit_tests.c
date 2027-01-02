@@ -21,6 +21,8 @@
 
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <logger_recorder.h>
 #include <test.h>
@@ -130,17 +132,17 @@ static bool is_place_of_list(const struct list_watch *watch, const struct list_p
 /**
  * Add an item to the place of its worker.
  *
- * @param void *context
- *   The struct list_watch.
  * @param size_t item
  *   The item.
  * @param void *workspace
  *   The struct list_place.
+ * @param void *context
+ *   The struct list_watch.
  *
  * @return int
  *   0; 1 when the workspace is no place of the list, or when the other workers never began.
  */
-static int add_to_place(void *context, size_t item, void *workspace) {
+static int add_to_place(size_t item, void *workspace, void *context) {
   struct list_watch *watch = context;
   struct list_place *own = workspace;
   bool is_place = is_place_of_list(watch, own);
@@ -293,9 +295,47 @@ static size_t test_several_runs(void) {
   return failure_count + check_places("a list for more workers than threads", &watch, 3);
 }
 
+/**
+ * Leave a mark in the workspace.
+ *
+ * @param size_t item
+ *   Not used.
+ * @param void *workspace
+ *   The place, a char.
+ * @param void *context
+ *   Not used.
+ *
+ * @return int
+ *   0.
+ */
+static int mark_place(size_t item, void *workspace, void *context) {
+  (void)context;
+  (void)item;
+  char *place = workspace;
+  *place = 'a';
+  return 0;
+}
+
+/**
+ * Run with a list that says it has as many bytes as a program can have at most. One worker needs
+ * only its first place, so the test has no other one.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_longest_list(void) {
+  char first_place = '-';
+  const struct parallel_request request = {.job = mark_place, .item_count = 1, .worker_limit = 1, .workspaces = &first_place, .workspace_size = sizeof(first_place), .workspace_count = PTRDIFF_MAX};
+  struct parallel_report report = {.worker_count = 0};
+  enum parallel_status status = parallel_run(&request, &report);
+  size_t failure_count = unit_test_report("a list of PTRDIFF_MAX bytes", "the run is complete, with one worker", status == PARALLEL_OK && report.worker_count == 1);
+  return failure_count + unit_test_report("a list of PTRDIFF_MAX bytes", "the worker gets the first place", first_place == 'a');
+}
+
 /** {@inheritdoc} */
 size_t run_list_unit_tests(void) {
   size_t failure_count = test_each_limit();
   failure_count += test_short_lists();
+  failure_count += test_longest_list();
   return failure_count + test_several_runs();
 }

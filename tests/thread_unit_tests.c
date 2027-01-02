@@ -35,17 +35,17 @@
 /**
  * Count that an item is done.
  *
- * @param void *context
- *   The count, an atomic_int.
  * @param size_t item
  *   Not used.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   The count, an atomic_int.
  *
  * @return int
  *   0.
  */
-static int count_items(void *context, size_t item, void *workspace) {
+static int count_items(size_t item, void *workspace, void *context) {
   atomic_int *count = context;
   (void)item;
   (void)workspace;

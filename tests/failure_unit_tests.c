@@ -19,8 +19,10 @@
  *   further item starts after it.
  */
 
+#include <limits.h>
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <test.h>
 #include "../include/parallel.h"
@@ -125,18 +127,18 @@ static int do_higher_item(struct failing_run *run) {
 /**
  * Do an item, or fail.
  *
- * @param void *context
- *   The struct failing_run.
  * @param size_t item
  *   The item.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   The struct failing_run.
  *
  * @return int
  *   0 for the items below the lowest one that fails, and 3 for this one; 5 when it waited for a
  *   higher one that never failed. do_higher_item() says what the others return.
  */
-static int do_or_fail(void *context, size_t item, void *workspace) {
+static int do_or_fail(size_t item, void *workspace, void *context) {
   struct failing_run *run = context;
   (void)workspace;
   if (item < run->lowest_item) {
@@ -256,17 +258,17 @@ static size_t test_stop(void) {
 /**
  * Return a number below 0, which is a failure too.
  *
- * @param void *context
- *   Not used.
  * @param size_t item
  *   The item.
  * @param void *workspace
+ *   Not used.
+ * @param void *context
  *   Not used.
  *
  * @return int
  *   -1 for item 2, otherwise 0.
  */
-static int fail_below_zero(void *context, size_t item, void *workspace) {
+static int fail_below_zero(size_t item, void *workspace, void *context) {
   (void)context;
   (void)workspace;
   return (item == 2) ? -1 : 0;
@@ -282,23 +284,60 @@ static size_t test_status_below_zero(void) {
   struct parallel_report report = {.worker_count = 0};
   const struct parallel_request request = {.job = fail_below_zero, .item_count = 5, .worker_limit = 3};
   enum parallel_status status = parallel_run(&request, &report);
-  return unit_test_report("a job that returns -1", "it has failed", status == PARALLEL_JOB_FAILED && report.failed_item == 2 && report.failed_status == -1);
+  size_t failure_count = unit_test_text("a job that returns -1", report.error_text, "the job of item 2 gave the number -1");
+  return failure_count + unit_test_report("a job that returns -1", "it has failed", status == PARALLEL_JOB_FAILED && report.failed_item == 2 && report.failed_status == -1);
+}
+
+/**
+ * Fail with the smallest int, whatever the items are.
+ *
+ * @param size_t first_item
+ *   Not used.
+ * @param size_t item_count
+ *   Not used.
+ * @param void *workspace
+ *   Not used.
+ * @param void *context
+ *   Not used.
+ *
+ * @return int
+ *   INT_MIN, but 0 for the first block.
+ */
+static int fail_second_block(size_t first_item, size_t item_count, void *workspace, void *context) {
+  (void)context;
+  (void)item_count;
+  (void)workspace;
+  return (first_item == 0) ? 0 : INT_MIN;
+}
+
+/**
+ * Let a block fail whose first item and whose number are the longest ones.
+ *
+ * @return size_t
+ *   The number of tests that failed.
+ */
+static size_t test_longest_failure(void) {
+  struct parallel_report report = {.worker_count = 0};
+  const struct parallel_request request = {.block_job = fail_second_block, .block_size = PTRDIFF_MAX - 1, .item_count = PTRDIFF_MAX, .worker_limit = 2};
+  enum parallel_status status = parallel_run(&request, &report);
+  size_t failure_count = unit_test_text("a block with the last item", report.error_text, "the job of the block from item 9223372036854775806 on gave the number -2147483648");
+  return failure_count + unit_test_report("a block with the last item", "it has failed", status == PARALLEL_JOB_FAILED && report.failed_item == PTRDIFF_MAX - 1 && report.failed_status == INT_MIN);
 }
 
 /**
  * Count the items that are started, and fail from item 2 on with a number below 0.
  *
- * @param void *context
- *   The count, an int. There is one worker only.
  * @param size_t item
  *   The item.
  * @param void *workspace
  *   Not used.
+ * @param void *context
+ *   The count, an int. There is one worker only.
  *
  * @return int
  *   0 for the items 0 and 1, otherwise -1.
  */
-static int count_and_fail(void *context, size_t item, void *workspace) {
+static int count_and_fail(size_t item, void *workspace, void *context) {
   int *started_count = context;
   (void)workspace;
   (*started_count)++;
@@ -324,5 +363,6 @@ size_t run_failure_unit_tests(void) {
   failure_count += test_higher_first();
   failure_count += test_stop();
   failure_count += test_status_below_zero();
+  failure_count += test_longest_failure();
   return failure_count + test_stop_below_zero();
 }

@@ -71,12 +71,14 @@ struct parallel_worker {
  *   How many workers there are, at least 1.
  * @param struct parallel_worker **workers_out
  *   Receives the list, when it is there. parallel_internal_workers_destroy() frees it.
+ * @param char error_text_out[PARALLEL_ERROR_TEXT_SIZE]
+ *   Receives the sentence that says what is missing. It stays as it is when all is there.
  *
  * @return enum parallel_status
  *   PARALLEL_OK. PARALLEL_NO_MEMORY or PARALLEL_NO_WORKSPACE when something is missing: then there
- *   is nothing to free, and the log has the reason.
+ *   is nothing to free.
  */
-enum parallel_status parallel_internal_workers_create(const struct parallel_request *request, struct parallel_items *items, size_t worker_count, struct parallel_worker **workers_out);
+enum parallel_status parallel_internal_workers_create(const struct parallel_request *request, struct parallel_items *items, size_t worker_count, struct parallel_worker **workers_out, char error_text_out[PARALLEL_ERROR_TEXT_SIZE]);
 
 /**
  * Give the workspaces back, the last one first, and free the list of the workers. Those that

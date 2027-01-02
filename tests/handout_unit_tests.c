@@ -26,6 +26,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <test.h>
 #include "../src/items.h"
 #include "handout_unit_tests.h"
@@ -95,8 +96,10 @@ static size_t test_order(void) {
   }
   struct parallel_block block = {.first_item = 9, .item_count = 9};
   bool has_fourth = parallel_internal_items_take(&items, &block);
+  bool has_failed_item = items.failed_item != SIZE_MAX || items.failed_status != 0;
   parallel_internal_items_end(&items);
   size_t failure_count = unit_test_report("three items", "they come in their order", start_status == PARALLEL_OK && right_count == 3);
+  failure_count += unit_test_report("three items", "none of them has failed", !has_failed_item);
   return failure_count + unit_test_report("three items", "there is no fourth one, and its place stays as it was", !has_fourth && block.first_item == 9 && block.item_count == 9);
 }
 

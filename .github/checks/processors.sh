@@ -77,7 +77,7 @@ rm -rf "$build_path" && mkdir -p "$build_path";
 if [ $? -ne 0 ]; then
   fail "cannot clean up $build_path.";
 fi;
-"$COMPILER" "${FLAGS[@]}" -I"$PINS_PATH/include" -o "$build_path/count.app" .github/checks/processors/count.c src/*.c -L"$PINS_PATH/lib" -Wl,-rpath,"$(readlink -f "$PINS_PATH")/lib" -llogger -lallocator;
+"$COMPILER" "${FLAGS[@]}" -I"$PINS_PATH/include" -o "$build_path/count.app" .github/checks/processors/count.c src/*.c -L"$PINS_PATH/lib" -Wl,-rpath,"$(readlink -f "$PINS_PATH")/lib" -llogger -lstr -lallocator;
 if [ $? -ne 0 ]; then
   fail "count.c did not compile.";
 fi;
