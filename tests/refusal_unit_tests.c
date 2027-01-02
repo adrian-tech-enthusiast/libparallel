@@ -30,6 +30,11 @@
 #include "system_wrapper.h"
 
 /**
+ * The most items of a right run here.
+ */
+#define MOST_ITEMS 5
+
+/**
  * Count a job that should never have been started.
  *
  * @param void *context
@@ -40,14 +45,15 @@
  *   Not used.
  *
  * @return int
- *   0.
+ *   0. 1 after more jobs than a right run here has, so that a run which should have been refused
+ *   comes to its end.
  */
 static int count_job(void *context, size_t item, void *workspace) {
   int *count = context;
   (void)item;
   (void)workspace;
   (*count)++;
-  return 0;
+  return (*count > MOST_ITEMS) ? 1 : 0;
 }
 
 /**
@@ -110,6 +116,7 @@ static size_t check_refusal(const char *subject, const struct parallel_request *
 static size_t test_wrong_requests(void) {
   static const char wrong_limit[] = "ERROR parallel: parallel_run() needs a limit of at most 1024 workers.\n";
   static const char no_job[] = "ERROR parallel: parallel_run() needs a request with a job.\n";
+  static const char many_items[] = "ERROR parallel: parallel_run() needs at most PTRDIFF_MAX items: a larger number comes from a subtraction that went below 0.\n";
   int job_count = 0;
   struct parallel_request request = {.job = count_job, .context = &job_count, .item_count = 5, .worker_limit = PARALLEL_MOST_WORKERS + 1};
   size_t failure_count = check_refusal("no request", NULL, &job_count, PARALLEL_BAD_ARGUMENT, no_job);
@@ -118,6 +125,10 @@ static size_t test_wrong_requests(void) {
   failure_count += check_refusal("a limit that went below 0", &request, &job_count, PARALLEL_BAD_ARGUMENT, wrong_limit);
   request.item_count = 0;
   failure_count += check_refusal("a wrong limit for no items", &request, &job_count, PARALLEL_BAD_ARGUMENT, wrong_limit);
+  request = (struct parallel_request){.job = count_job, .context = &job_count, .item_count = (size_t)PTRDIFF_MAX + 1, .worker_limit = 1};
+  failure_count += check_refusal("one item more than PTRDIFF_MAX", &request, &job_count, PARALLEL_BAD_ARGUMENT, many_items);
+  request.item_count = SIZE_MAX;
+  failure_count += check_refusal("a number of items that went below 0", &request, &job_count, PARALLEL_BAD_ARGUMENT, many_items);
   request = (struct parallel_request){.context = &job_count, .item_count = 5, .worker_limit = 1};
   return failure_count + check_refusal("no job", &request, &job_count, PARALLEL_BAD_ARGUMENT, no_job);
 }
@@ -228,7 +239,7 @@ static size_t check_wrong_list(const char *subject, void *workspaces, size_t wor
  *   The number of tests that failed.
  */
 static size_t test_wrong_lists(void) {
-  static const char no_list[] = "ERROR parallel: parallel_run() takes a size and a count of workspaces only with their list.\n";
+  static const char no_list[] = "ERROR parallel: parallel_run() takes a size and a count of workspaces only with their list: it is NULL, and most often because there was no memory for it.\n";
   static const char no_size[] = "ERROR parallel: parallel_run() needs the size and the count of its list of workspaces, each at least 1.\n";
   static const char too_large[] = "ERROR parallel: parallel_run() needs a list of workspaces that fits into the memory.\n";
   int places[2] = {0};

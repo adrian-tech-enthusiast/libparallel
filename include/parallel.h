@@ -135,7 +135,9 @@ typedef void (*parallel_destroy_workspace_function)(void *context, void *workspa
  * There is one call at a time, also when several workers are ready at once. So the function needs
  * no lock for what it alone uses, and the numbers come in their order. The calls come from
  * different threads, and each one is made by the worker that has just done an item. The others
- * wait for it, so a function that takes long slows down the run.
+ * wait for it, so a function that takes long slows down the run. And it must not wait for another
+ * worker, such as for a result of its job: that one may be waiting for this call, and the run would
+ * never end.
  *
  * @param void *context
  *   The context of the request.
@@ -166,7 +168,8 @@ struct parallel_request {
   void *context;
 
   /**
-   * How many items there are. With 0, there is nothing to do.
+   * How many items there are, up to PTRDIFF_MAX. With 0, there is nothing to do. A larger number
+   * is a mistake, such as a subtraction that went below 0.
    *
    * @var size_t item_count.
    */
@@ -321,7 +324,7 @@ enum parallel_status parallel_run(const struct parallel_request *request, struct
  *
  * @return size_t
  *   The number, from 1 to PARALLEL_MOST_WORKERS. 1 when the system doesn't say it, as on every
- *   system but Linux: the log has a warning then.
+ *   system but Linux: the log has a warning the first time, and the next call asks again.
  */
 size_t parallel_count_processors(void);
 
