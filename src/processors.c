@@ -49,10 +49,17 @@
 #define LINE_SIZE 4096
 
 /**
- * The number that parallel_count_processors() gives. 0 until somebody has asked for it. When two
- * threads ask first at the same time, both read the files.
+ * The number that parallel_count_processors() gives. 0 until the system has said it: a failure
+ * isn't kept, so the next call asks again. When two threads ask first at the same time, both read
+ * the files.
  */
 static atomic_size_t kept_count = 0;
+
+/**
+ * Set when the log has the warning that the number isn't known. On another system than Linux, every
+ * run asks again, and one warning is enough.
+ */
+static atomic_flag has_warned = ATOMIC_FLAG_INIT;
 
 /**
  * Some of the processors.
@@ -210,19 +217,22 @@ static size_t count_common_processors(void) {
 /** {@inheritdoc} */
 size_t parallel_internal_count_processors(void) {
   size_t count = count_common_processors();
-  if (count == 0) {
-    logger_log(LOGGER_WARNING, "parallel", "parallel_count_processors() takes 1 for the number of processors: the system doesn't say it.");
-    return 1;
-  }
   return num_smaller_size(count, PARALLEL_MOST_WORKERS);
 }
 
 /** {@inheritdoc} */
 size_t parallel_count_processors(void) {
   size_t count = atomic_load(&kept_count);
-  if (count == 0) {
-    count = parallel_internal_count_processors();
-    atomic_store(&kept_count, count);
+  if (count > 0) {
+    return count;
   }
-  return count;
+  count = parallel_internal_count_processors();
+  if (count > 0) {
+    atomic_store(&kept_count, count);
+    return count;
+  }
+  if (!atomic_flag_test_and_set(&has_warned)) {
+    logger_log(LOGGER_WARNING, "parallel", "parallel_count_processors() takes 1 for the number of processors: the system doesn't say it.");
+  }
+  return 1;
 }

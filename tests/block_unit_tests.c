@@ -250,18 +250,18 @@ static size_t check_blocks(size_t item_count, size_t block_size, size_t expected
 }
 
 /**
- * Cut so many items that a sum of them would be too large for a size_t.
+ * Cut the most items that a run may have.
  *
  * @return size_t
  *   The number of tests that failed.
  */
 static size_t test_largest_count(void) {
-  struct block_run run = {.item_count = SIZE_MAX, .block_size = SIZE_MAX - 1, .failing_item = SIZE_MAX};
+  struct block_run run = {.item_count = PTRDIFF_MAX, .block_size = PTRDIFF_MAX - 1, .failing_item = SIZE_MAX};
   const struct parallel_request request = block_request(&run, 4);
   enum parallel_status status = parallel_run(&request, NULL);
   int mistake_count = atomic_load(&run.mistake_count);
-  size_t failure_count = unit_test_report("SIZE_MAX items", "a block of all but one, and one of a single item", status == PARALLEL_OK && mistake_count == 0 && run.call_count == 2);
-  return failure_count + unit_test_report("SIZE_MAX items", "the last call has all of them, and two workers were enough", run.last_count == SIZE_MAX && run.workspace_count == 2);
+  size_t failure_count = unit_test_report("PTRDIFF_MAX items", "a block of all but one, and one of a single item", status == PARALLEL_OK && mistake_count == 0 && run.call_count == 2);
+  return failure_count + unit_test_report("PTRDIFF_MAX items", "the last call has all of them, and two workers were enough", run.last_count == PTRDIFF_MAX && run.workspace_count == 2);
 }
 
 /**

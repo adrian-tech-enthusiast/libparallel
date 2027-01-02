@@ -35,7 +35,7 @@ version of them. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.2.1](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.2.1) or later | gives the memory for the list of workers, and lets your program replace where it comes from |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.2.2](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.2.2) or later | gives the memory for the list of workers, and lets your program replace where it comes from |
 | [liblogger](https://github.com/adrian-tech-enthusiast/liblogger#installation) | [3.0.1](https://github.com/adrian-tech-enthusiast/liblogger/releases/tag/v3.0.1) or later | says why a run was refused, and when it goes on with fewer threads |
 
 The build also needs these two, which are only headers. `.github/build.sh` fetches them. A program
@@ -53,12 +53,12 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the [releases
 page](https://github.com/adrian-tech-enthusiast/libparallel/releases). After the first two
-libraries above, these commands install version 3.0.0:
+libraries above, these commands install version 3.1.0:
 
 1. Download the library and its headers:
 
    ```bash
-   VERSION=v3.0.0
+   VERSION=v3.1.0
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so.3 -o /usr/local/lib/libparallel.so.3
    sudo ln -sf libparallel.so.3 /usr/local/lib/libparallel.so
    for header in parallel parallel_status_codes; do
@@ -90,6 +90,7 @@ of workers. After each quarter, the program says how far it is.
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <logger.h>
 #include <parallel.h>
 
 #define NUMBER_COUNT 1000000
@@ -118,6 +119,14 @@ static void show_progress(void *context, size_t done_count) {
 }
 
 int main(void) {
+  // Show on stderr what the library has to say, such as why it refuses a run.
+  enum logger_status logger_status = logger_add_stream(stderr, LOGGER_WARNING, LOGGER_SHORT);
+  if (logger_status != LOGGER_OK) {
+    const char *reason = logger_status_text(logger_status);
+    fprintf(stderr, "Error: cannot log to the screen. %s\n", reason);
+    return EXIT_FAILURE;
+  }
+
   static int counts[NUMBER_COUNT / BLOCK_SIZE];
   const struct parallel_request request = {
     .block_job = count_primes,
@@ -362,25 +371,30 @@ There are 10453 primes below 110000.
   |---|---|
   | `PARALLEL_OK` | each item is done |
   | `PARALLEL_JOB_FAILED` | a job failed: `failed_item` and `failed_status` say which one, and what it returned |
-  | `PARALLEL_BAD_ARGUMENT` | the request is wrong: it has no job or both, a block size that doesn't fit to its job, only one of the two functions for the workspaces, a list of workspaces together with these functions or without its size and its count, or a limit of more than 1,024 workers |
+  | `PARALLEL_BAD_ARGUMENT` | the request is wrong: it has no job or both, a block size that doesn't fit to its job, only one of the two functions for the workspaces, a list of workspaces together with these functions or without its size and its count, more than `PTRDIFF_MAX` items, or a limit of more than 1,024 workers |
   | `PARALLEL_NO_MEMORY` | there is no memory for the list of workers |
   | `PARALLEL_NO_WORKSPACE` | `.create_workspace` gave no workspace for one of the workers |
   | `PARALLEL_NO_LOCK` | the system gives no lock for the items |
 
   After the last four, no job was started, the log says why, and all numbers of the report are 0.
   `parallel_status_text()` gives a sentence for each status.
+- **The log is silent until you name a place for it.** The library sends its messages to
+  [liblogger](https://github.com/adrian-tech-enthusiast/liblogger), and liblogger shows none by
+  itself. `logger_add_stream(stderr, LOGGER_WARNING, LOGGER_SHORT)` at the start of your program
+  shows why a run is refused. It also shows the warning when a run goes on with fewer workers than
+  it may have, which can take many times as long.
 - **The report may be left out:** with `NULL` in its place, you get only the status.
-
 - **How many workers?** For work that only calculates, leave `.worker_limit` out, or write
   `PARALLEL_ALL_PROCESSORS`. Then there are as many workers as processors that your program may use,
   and at most 1,024: a program that was started with `taskset -c 0-3` gets 4. A limit on the time,
   such as `--cpus` of Docker, doesn't count.
 - **The processors are counted once,** at the first run that asks for them. A program that changes
-  its processors later, such as with `sched_setaffinity()`, sets a limit of its own.
+  its processors later, such as with `sched_setaffinity()`, sets a limit of its own. Only a number
+  that could be read is kept: after a failure, the next run asks again.
 - **Where this number comes from:** C11 has no function for it, so the library reads two files of
   Linux. `/proc/thread-self/status` has the processors that the thread may use, and
   `/sys/devices/system/cpu/online` has those that are switched on. On another system the number is
-  1, and the log has a warning.
+  1, and the log has one warning.
 - **After a failure,** no further item starts, and the jobs that are running come to their end. Each
   item below `failed_item` is done, and went well. Of those above it, some can be done.
 - **For small items, take blocks:** `.block_job` and `.block_size` stand in the place of `.job`. A
@@ -389,7 +403,7 @@ There are 10453 primes below 110000.
 - **To show the progress,** give a function in `.item_done`. It gets how many items are done: 1, 2,
   3 and so on, or the whole block more each time. There is one call at a time. The calls come from
   different threads. The other workers wait for it, so a function that takes long slows down the
-  run.
+  run. And it must not wait for another worker itself: the run would never end.
 - **What several jobs share** while they run needs the atomic types of C11, or a lock. Their results
   can be read without one when `parallel_run()` has returned.
 - **The workspaces of the two functions** are made one after the other before the first job, by the
@@ -429,7 +443,7 @@ There are 10453 primes below 110000.
 Save an example as `my_program.c`, and link it with the library:
 
 ```bash
-gcc -o my_program my_program.c -lparallel
+gcc -o my_program my_program.c -lparallel -llogger
 ```
 
 With the static libraries, the program needs none of them when it runs. Each one stands before

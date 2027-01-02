@@ -25,11 +25,10 @@
 
 /**
  * Read the two files of Linux, and count the processors that both of them name.
- * parallel_count_processors() calls this function once, and keeps the number.
+ * parallel_count_processors() calls this function until it gives a number, and keeps that one.
  *
  * @return size_t
- *   The number, from 1 to PARALLEL_MOST_WORKERS. 1 when the system doesn't say it: the log has a
- *   warning then.
+ *   The number, from 1 to PARALLEL_MOST_WORKERS; 0 when the system doesn't say it.
  */
 size_t parallel_internal_count_processors(void);
 

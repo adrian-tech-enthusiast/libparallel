@@ -21,7 +21,6 @@
  * system too, with one, with two and with all processors allowed.
  */
 
-#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <logger_recorder.h>
@@ -74,7 +73,7 @@ struct processor_case {
   const char *online;
 
   /**
-   * The number. 0 when the system doesn't say it: the answer is 1 then, with a warning.
+   * The number. 0 when the system doesn't say it.
    *
    * @var size_t expected_count.
    */
@@ -82,7 +81,7 @@ struct processor_case {
 };
 
 /**
- * Count the processors of a planned system, and look at the number, at the log and at the files.
+ * Count the processors of a planned system, and look at the number and at the files.
  *
  * @param const char *name
  *   What is particular.
@@ -99,20 +98,13 @@ struct processor_case {
 static size_t check_count(const char *name, const char *status_text, const char *online_text, size_t expected_count) {
   size_t open_file_count = 0;
   size_t failure_count = unit_test_count_open_files(&open_file_count);
-  struct logger_recorder recorder;
-  enum logger_status start_status = logger_recorder_start(&recorder);
   plan_processor_files(status_text, online_text);
   size_t count = parallel_internal_count_processors();
   leave_processor_files();
-  const char *log = logger_recorder_take(&recorder);
-  failure_count += unit_test_text(name, log, (expected_count == 0) ? UNKNOWN_LOG : "");
-  enum logger_status stop_status = logger_recorder_stop(&recorder);
-  size_t right_count = (expected_count == 0) ? 1 : expected_count;
-  failure_count += unit_test_report(name, "the number is right", count == right_count);
+  failure_count += unit_test_size(name, count, expected_count);
   size_t left_file_count = 0;
   failure_count += unit_test_count_open_files(&left_file_count);
-  bool is_closed = (left_file_count == open_file_count);
-  return failure_count + unit_test_report(name, "the log was recorded, and each file is closed", start_status == LOGGER_OK && stop_status == LOGGER_OK && is_closed);
+  return failure_count + unit_test_report(name, "each file is closed", left_file_count == open_file_count);
 }
 
 /**
@@ -201,14 +193,8 @@ static size_t test_thread_files(void) {
  *   The number of tests that failed.
  */
 static size_t test_this_computer(void) {
-  struct logger_recorder recorder;
-  enum logger_status start_status = logger_recorder_start(&recorder);
   size_t count = parallel_internal_count_processors();
-  const char *log = logger_recorder_take(&recorder);
-  size_t failure_count = unit_test_text("the processors of this computer", log, "");
-  enum logger_status stop_status = logger_recorder_stop(&recorder);
-  failure_count += unit_test_report("the processors of this computer", "a run may have as many workers", count >= 1 && count <= PARALLEL_MOST_WORKERS);
-  return failure_count + unit_test_report("the processors of this computer", "the log was recorded", start_status == LOGGER_OK && stop_status == LOGGER_OK);
+  return unit_test_report("the processors of this computer", "a run may have as many workers", count >= 1 && count <= PARALLEL_MOST_WORKERS);
 }
 
 /**
@@ -260,8 +246,8 @@ static size_t check_all_processors(const char *subject, size_t item_count, size_
 }
 
 /**
- * Count the processors more than once: the first number stays. So this test comes before every
- * other one that asks for it.
+ * Count the processors more than once: the first number that was read stays, and a failure before
+ * it doesn't. So this test comes before every other one that asks for it.
  *
  * @return size_t
  *   The number of tests that failed.
@@ -269,11 +255,14 @@ static size_t check_all_processors(const char *subject, size_t item_count, size_
 static size_t test_kept_count(void) {
   struct logger_recorder recorder;
   enum logger_status start_status = logger_recorder_start(&recorder);
+  plan_processor_files(NULL, NULL);
+  size_t failure_count = check_all_processors("a run before the files are there", 10, 0, 1);
+  failure_count += check_all_processors("a second run before the files are there", 10, 0, 1);
   plan_processor_files("Cpus_allowed_list:\t0-2\n", "0-7\n");
-  size_t failure_count = check_all_processors("a run that is the first to ask for the processors", 10, 0, 3);
+  failure_count += check_all_processors("a run that is the first to read the processors", 10, 0, 3);
   plan_processor_files("Cpus_allowed_list:\t0-4\n", "0-7\n");
   size_t count = parallel_count_processors();
-  failure_count += unit_test_report("the number of processors", "it stays as it was at the first call", count == 3);
+  failure_count += unit_test_report("the number of processors", "it stays as it was read first", count == 3);
   plan_processor_files(NULL, NULL);
   failure_count += check_all_processors("a run when the files are gone", 10, 0, 3);
   failure_count += check_all_processors("a run with fewer items than processors", 2, 0, 2);
@@ -282,7 +271,7 @@ static size_t test_kept_count(void) {
   failure_count += check_all_processors("a run with more workspaces than processors", 10, PLACE_COUNT, 3);
   leave_processor_files();
   const char *log = logger_recorder_take(&recorder);
-  failure_count += unit_test_text("the log of these runs", log, "");
+  failure_count += unit_test_text("the log of these runs, with one warning", log, UNKNOWN_LOG);
   enum logger_status stop_status = logger_recorder_stop(&recorder);
   return failure_count + unit_test_report("the log of these runs", "it was recorded", start_status == LOGGER_OK && stop_status == LOGGER_OK);
 }
