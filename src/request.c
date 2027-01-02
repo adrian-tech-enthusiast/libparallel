@@ -23,6 +23,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <allocator_size.h>
 #include <str_rule_exceptions.h>
 #include "request.h"
 
@@ -135,7 +136,7 @@ static enum parallel_status check_list(const struct parallel_request *request, c
     str_format_text(error_text_out, PARALLEL_ERROR_TEXT_SIZE, "workspace_size is %zu and workspace_count is %zu, and a list needs at least 1 for both", size, count);
     return PARALLEL_BAD_ARGUMENT;
   }
-  if (count > (size_t)PTRDIFF_MAX / size) {
+  if (!allocator_is_possible(count, size)) {
     str_format_text(error_text_out, PARALLEL_ERROR_TEXT_SIZE, "workspace_size is %zu and workspace_count is %zu, and no memory has room for that", size, count);
     return PARALLEL_BAD_ARGUMENT;
   }

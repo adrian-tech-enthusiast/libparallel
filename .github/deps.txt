@@ -4,7 +4,7 @@
 # liblogger and libstr are compiled with libutf8.
 libnum v2.2.0 public
 libutf8 v1.1.1 public
-liballocator v4.2.2 public
+liballocator next public
 liblogger v3.0.1 public
 libstr v6.7.0 public
 libtest v4.0.2 public tests
