@@ -54,14 +54,14 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the [releases
 page](https://github.com/adrian-tech-enthusiast/libparallel/releases). After the first three
-libraries above, these commands install version 3.1.0:
+libraries above, these commands install version 4.0.0:
 
 1. Download the library and its headers:
 
    ```bash
-   VERSION=v3.1.0
-   sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so.3 -o /usr/local/lib/libparallel.so.3
-   sudo ln -sf libparallel.so.3 /usr/local/lib/libparallel.so
+   VERSION=v4.0.0
+   sudo curl -fL https://github.com/adrian-tech-enthusiast/libparallel/releases/download/$VERSION/libparallel.so.4 -o /usr/local/lib/libparallel.so.4
+   sudo ln -sf libparallel.so.4 /usr/local/lib/libparallel.so
    for header in parallel parallel_status_codes; do
      sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libparallel/$VERSION/include/$header.h -o /usr/local/include/$header.h
    done
